@@ -4,7 +4,7 @@ BINARY_NAME=pik_tg_bot
 build:
 	mkdir -p logs
 	mkdir -p data
-	go build -o ./${BINARY_NAME}-app ./cmd/main.go
+	go build -o ./${BINARY_NAME}-app ./cmd
 
 
 run: build
