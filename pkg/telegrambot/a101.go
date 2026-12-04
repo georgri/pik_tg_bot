@@ -8,8 +8,6 @@ import (
 	"log"
 	"os"
 	"strconv"
-	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/georgri/pik_tg_bot/pkg/downloader"
@@ -19,40 +17,12 @@ import (
 
 const a101Prefix = "a101_"
 
-type a101Project struct {
-	Name string `json:"name"`
-	flatstorage.MessageData
-}
-
-type a101Catalog struct {
-	GeneratedAt time.Time               `json:"generated_at"`
-	ImportedAt  time.Time               `json:"imported_at"`
-	Projects    map[string]*a101Project `json:"projects"`
-}
-
-// Only the feed loop writes. Commands read the last complete generation, and
-// copy a project's flats before the existing formatters sort or prune them.
-var a101Published atomic.Pointer[a101Catalog]
-
-func readA101Catalog(path string) (*a101Catalog, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return &a101Catalog{}, nil
-	}
+func readA101Catalog(path string) (*feedCatalog, error) {
+	catalog, err := readFeedCatalog(path, a101Prefix)
 	if err != nil {
 		return nil, err
 	}
-	var catalog a101Catalog
-	if err = json.Unmarshal(data, &catalog); err != nil {
-		return nil, err
-	}
-	if catalog.GeneratedAt.IsZero() || len(catalog.Projects) == 0 {
-		return nil, fmt.Errorf("empty A101 catalog in %s", path)
-	}
-	for slug, p := range catalog.Projects {
-		if p == nil || p.Name == "" || len(p.Flats) == 0 || p.GetBlockSlug() != slug {
-			return nil, fmt.Errorf("invalid A101 project %q", slug)
-		}
+	for _, p := range catalog.Projects {
 		p.Name = util.SingleLine(p.Name)
 		for i := range p.Flats {
 			flat := &p.Flats[i]
@@ -67,35 +37,7 @@ func readA101Catalog(path string) (*a101Catalog, error) {
 			}
 		}
 	}
-	return &catalog, nil
-}
-
-func (c *a101Catalog) blocks() BlockInfoMap {
-	blocks := BlockInfoMap{}
-	if c != nil {
-		for slug, p := range c.Projects {
-			blocks[slug] = BlockInfo{Slug: slug, Name: p.Name}
-		}
-	}
-	return blocks
-}
-
-func (c *a101Catalog) project(slug string) *a101Project {
-	if c == nil {
-		return nil
-	}
-	return c.Projects[slug]
-}
-
-func projectFlats(slug string) (*flatstorage.MessageData, error) {
-	if strings.HasPrefix(slug, a101Prefix) {
-		p := a101Published.Load().project(slug)
-		if p == nil {
-			return nil, fmt.Errorf("unknown A101 project %q", slug)
-		}
-		return p.Copy(), nil
-	}
-	return flatstorage.ReadFlatStorage(flatstorage.GetStorageFileNameByBlockSlug(slug))
+	return catalog, nil
 }
 
 func a101FinishType(label string) int8 {
@@ -155,11 +97,11 @@ func a101Baseline() (*downloader.A101Snapshot, error) {
 	return &snapshot, nil
 }
 
-func mergeA101(prev *a101Catalog, feed downloader.A101Snapshot, baseline *downloader.A101Snapshot) (*a101Catalog, map[string][]string, []BlockInfo, error) {
+func mergeA101(prev *feedCatalog, feed downloader.A101Snapshot, baseline *downloader.A101Snapshot) (*feedCatalog, map[string][]string, []BlockInfo, error) {
 	if len(feed.Offers) == 0 || feed.GeneratedAt.Before(prev.GeneratedAt) || (baseline != nil && feed.GeneratedAt.Before(baseline.GeneratedAt)) {
 		return nil, nil, nil, fmt.Errorf("empty or outdated A101 feed: %s", feed.GeneratedAt)
 	}
-	groups := map[string]*a101Project{}
+	groups := map[string]*feedProject{}
 	for _, o := range feed.Offers {
 		f, err := a101Flat(o)
 		if err != nil {
@@ -167,45 +109,12 @@ func mergeA101(prev *a101Catalog, feed downloader.A101Snapshot, baseline *downlo
 		}
 		slug := string(f.BlockSlug)
 		if groups[slug] == nil {
-			groups[slug] = &a101Project{Name: o.Project}
+			groups[slug] = &feedProject{Name: o.Project}
 		}
 		groups[slug].Flats = append(groups[slug].Flats, f)
 	}
-	next := &a101Catalog{GeneratedAt: feed.GeneratedAt, ImportedAt: time.Now(), Projects: map[string]*a101Project{}}
-	// Retain history for projects no longer advertised.
-	for slug, p := range prev.Projects {
-		next.Projects[slug] = p
-	}
-	messages := map[string][]string{}
-	var newProjects []BlockInfo
-	for slug, p := range groups {
-		old := &flatstorage.MessageData{}
-		if existing := prev.project(slug); existing != nil {
-			old = existing.Copy()
-		} else {
-			newProjects = append(newProjects, BlockInfo{Name: p.Name, Slug: slug})
-		}
-		if baseline != nil {
-			for _, f := range p.Flats {
-				if o, ok := baseline.Offers[strconv.FormatInt(f.ID, 10)]; ok {
-					f.Created = baseline.GeneratedAt.Format(time.RFC3339)
-					f.Updated = f.Created
-					f.Price = o.Price
-					old.Flats = append(old.Flats, f)
-				}
-			}
-		}
-		p.CalcAveragePrices()
-		if !prev.GeneratedAt.IsZero() {
-			messages[slug] = flatstorage.FilterWithFlatStorageHelper(old, p.Copy())
-		}
-		p.MessageData = *flatstorage.MergeNewFlatsIntoOld(old, &p.MessageData)
-		next.Projects[slug] = p
-	}
-	if prev.GeneratedAt.IsZero() {
-		newProjects = nil
-	}
-	return next, messages, newProjects, nil
+	next, messages, projects := mergeFeedProjects(prev, groups, feed.GeneratedAt, time.Now(), baseline)
+	return next, messages, projects, nil
 }
 
 func updateA101(ctx context.Context, path string) error {
@@ -242,22 +151,7 @@ func updateA101(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	if err = util.WriteJSONAtomic(path, next); err != nil {
-		return err
-	}
-	a101Published.Store(next)
-	log.Printf("A101 imported %d apartments, %d known projects, generation %s", len(feed.Offers), len(next.Projects), feed.GeneratedAt)
-	if err = notifyNewBlocks(newProjects, "#NewA101Projects"); err != nil {
-		return err
-	}
-	subscribers := map[string][]int64{}
-	for _, ch := range currentChannels() {
-		subscribers[ch.BlockSlug] = append(subscribers[ch.BlockSlug], ch.ChatID)
-	}
-	for slug, msgs := range messages {
-		sendFlatUpdates(slug, subscribers[slug], msgs)
-	}
-	return nil
+	return publishFeed(path, &a101Published, next, messages, newProjects, "#NewA101Projects")
 }
 
 func runA101Updates(ctx context.Context) {

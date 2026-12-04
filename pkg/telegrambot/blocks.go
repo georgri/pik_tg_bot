@@ -68,7 +68,7 @@ func GetBlockIDBySlug(slug string) int64 {
 }
 
 func GetBlockURLBySlug(slug string) string {
-	if strings.HasPrefix(slug, a101Prefix) {
+	if publishedFeed(slug) != nil {
 		return fmt.Sprintf("https://t.me/%s?start=dump_%s", util.GetBotUsername(), slug)
 	}
 	return fmt.Sprintf("https://www.pik.ru/%v", slug)

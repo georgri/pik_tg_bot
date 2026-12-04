@@ -89,7 +89,7 @@ func TestProjectMenuCommandsAndFilters(t *testing.T) {
 		f.Area, f.BlockSlug, f.BlockName = 10, flatstorage.NullString(slug), "А & Б"
 	}
 	flats[3].Updated = now.Add(-48 * time.Hour).Format(time.RFC3339)
-	prev := a101Published.Swap(&a101Catalog{Projects: map[string]*a101Project{slug: {Name: "А & Б", MessageData: flatstorage.MessageData{Flats: flats}}}})
+	prev := a101Published.Swap(&feedCatalog{Projects: map[string]*feedProject{slug: {Name: "А & Б", MessageData: flatstorage.MessageData{Flats: flats}}}})
 	t.Cleanup(func() { a101Published.Store(prev) })
 	var edited string
 	mockMenuAPI(t, func(method string, v url.Values) {

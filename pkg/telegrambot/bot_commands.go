@@ -29,14 +29,14 @@ func sendHello(chatID int64, username string) {
 
 func sendList(chatID int64, command string) {
 
-	msg := formatList(command, GetChatSubscriptions(chatID), pikBlocks(), a101Published.Load().blocks())
+	msg := formatList(command, GetChatSubscriptions(chatID), pikBlocks(), a101Published.Load().blocks(), samoletPublished.Load().blocks())
 	err := SendMessage(chatID, msg)
 	if err != nil {
 		log.Printf("failed to send list of all blocks to chatID %v: %v", chatID, err)
 	}
 }
 
-func formatList(command string, subscribed map[string]bool, pik, a101 BlockInfoMap) string {
+func formatList(command string, subscribed map[string]bool, pik, a101, samolet BlockInfoMap) string {
 	var lines []string
 	appendGroup := func(title string, blocks BlockInfoMap) {
 		lines = append(lines, title)
@@ -52,6 +52,11 @@ func formatList(command string, subscribed map[string]bool, pik, a101 BlockInfoM
 	appendGroup("ПИК", pik)
 	if len(a101) > 0 {
 		appendGroup("\nА101", a101)
+	}
+	if len(samolet) > 0 {
+		appendGroup("\nСамолёт", samolet)
+	} else if samoletEnabled() {
+		lines = append(lines, "\nСамолёт", "Ожидаем первую загрузку квартир Москвы и области.")
 	}
 	return strings.Join(lines, "\n")
 }
@@ -70,8 +75,8 @@ func validateSlug(chatID int64, slug string, command string) (string, error) {
 	slug = strings.TrimLeft(strings.TrimSpace(slug), "/")
 
 	_, slugIsValid := lookupPikBlock(slug)
-	if strings.HasPrefix(slug, a101Prefix) {
-		slugIsValid = a101Published.Load().project(slug) != nil
+	if state := publishedFeed(slug); state != nil {
+		slugIsValid = state.Load().project(slug) != nil
 	}
 
 	if len(slug) == 0 || !slugIsValid {
@@ -91,18 +96,17 @@ func sendDump(chatID int64, slug string, command string, filters dumpFilter) {
 
 	var msg string
 
-	allFlatsMessageData, err := projectFlats(slug)
+	allFlatsMessageData, asOf, err := projectFlats(slug)
 	if err != nil {
 		log.Printf("failed to read flats for %v: %v", slug, err)
 		return
 	}
 
 	// Build the menu from the whole project before narrowing the result.
-	now := time.Now()
-	menu := newProjectMenu(chatID, slug, command, filters, allFlatsMessageData.Flats, now)
+	menu := newProjectMenu(chatID, slug, command, filters, allFlatsMessageData.Flats, asOf)
 	allFlatsMessageData.Flats = util.FilterSliceInPlace(allFlatsMessageData.Flats, func(i int) bool {
 		flat := &allFlatsMessageData.Flats[i]
-		return flat.RecentlyUpdated(now) && filters.matches(flat)
+		return listedAt(slug, flat, asOf) && filters.matches(flat)
 	})
 
 	msg = allFlatsMessageData.StringWithOptions(command == DumpAvgCommand, command == DumpInfoCommand)
@@ -113,6 +117,9 @@ func sendDump(chatID int64, slug string, command string, filters dumpFilter) {
 		}
 	}
 
+	if state := publishedFeed(slug); state == &samoletPublished && time.Since(asOf) > flatstorage.FlatValidInterval {
+		msg = "Последние данные от " + asOf.UTC().Format("02.01.2006 15:04 UTC") + "\n" + msg
+	}
 	messageChannel <- telegramMessage{chatID: chatID, text: msg, mustPin: true, menu: menu}
 }
 
@@ -135,7 +142,7 @@ func sendInfo(chatID int64, slugAndFlatID string, command string) {
 
 	var msg string
 
-	allFlatsMessageData, err := projectFlats(slug)
+	allFlatsMessageData, asOf, err := projectFlats(slug)
 	if err != nil {
 		log.Printf("failed to read flats for %v: %v", slug, err)
 		return
@@ -163,7 +170,7 @@ func sendInfo(chatID int64, slugAndFlatID string, command string) {
 	}
 	msg, img := allFlatsMessageData.GetInfoToSend(stats)
 
-	menu := newProjectMenu(chatID, slug, DumpCommand, dumpFilter{}, allFlats, time.Now())
+	menu := newProjectMenu(chatID, slug, DumpCommand, dumpFilter{}, allFlats, asOf)
 	messageChannel <- telegramMessage{chatID: chatID, text: msg, img: img, imgCaption: "Prices for similar apartments (two-week window)", menu: menu}
 }
 

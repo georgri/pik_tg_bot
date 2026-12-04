@@ -9,7 +9,6 @@ import (
 	"github.com/georgri/pik_tg_bot/pkg/util"
 	"log"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -47,6 +46,10 @@ func RunForever() {
 
 	wg.Add(1)
 	go func() { defer wg.Done(); runA101Updates(ctx) }()
+	if samoletEnabled() {
+		wg.Add(1)
+		go func() { defer wg.Done(); runSamoletUpdates(ctx) }()
+	}
 
 	go RunUpdateFlatsForever(ctx, wg)
 
@@ -94,7 +97,7 @@ func RunUpdateFlatsOnce(ctx context.Context, wg *sync.WaitGroup) {
 	slugs := make(map[string][]int64, 10)
 
 	for _, channelInfo := range currentChannels() {
-		if strings.HasPrefix(channelInfo.BlockSlug, a101Prefix) {
+		if publishedFeed(channelInfo.BlockSlug) != nil {
 			continue
 		}
 		slugs[channelInfo.BlockSlug] = append(slugs[channelInfo.BlockSlug], channelInfo.ChatID)

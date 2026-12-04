@@ -1,0 +1,23 @@
+[Unit]
+Description=Fetch the public Samolet apartment catalog from Russia
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=www-data
+Group=www-data
+StateDirectory=pik-samolet
+StateDirectoryMode=0700
+ExecStart=/usr/local/libexec/pik-samolet-source -source-ip ${SAMOLET_SOURCE_IP} -output /var/lib/pik-samolet/catalog.json
+Restart=on-failure
+RestartSec=60
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

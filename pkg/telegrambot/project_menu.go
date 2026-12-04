@@ -35,7 +35,7 @@ func menuKey(value string) string {
 }
 
 func menuProject(key string) (BlockInfo, bool) {
-	for _, blocks := range []BlockInfoMap{pikBlocks(), a101Published.Load().blocks()} {
+	for _, blocks := range []BlockInfoMap{pikBlocks(), a101Published.Load().blocks(), samoletPublished.Load().blocks()} {
 		for slug, block := range blocks {
 			if menuKey(slug) == key {
 				block.Slug = slug
@@ -84,7 +84,7 @@ func subscriptionText(subscribed bool) string {
 
 func newProjectMenu(chatID int64, slug, command string, filters dumpFilter, flats []flatstorage.Flat, now time.Time) *projectMenu {
 	name := slug
-	if p := a101Published.Load().project(slug); p != nil {
+	if p := feedProjectBySlug(slug); p != nil {
 		name = p.Name
 	} else if block, ok := lookupPikBlock(slug); ok {
 		name = block.Name
@@ -100,7 +100,7 @@ func newProjectMenu(chatID int64, slug, command string, filters dumpFilter, flat
 	rooms := map[int8]bool{}
 	finishes := map[string]bool{}
 	for i := range flats {
-		if flats[i].RecentlyUpdated(now) {
+		if listedAt(slug, &flats[i], now) {
 			rooms[flats[i].Rooms] = true
 			finishes[flats[i].FinishName()] = true
 		}

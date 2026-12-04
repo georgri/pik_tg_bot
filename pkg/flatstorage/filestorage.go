@@ -143,6 +143,10 @@ type oldFlatInfo struct {
 }
 
 func MergeNewFlatsIntoOld(oldMsg, newMsg *MessageData) *MessageData {
+	return MergeNewFlatsIntoOldAt(oldMsg, newMsg, time.Now())
+}
+
+func MergeNewFlatsIntoOldAt(oldMsg, newMsg *MessageData, observed time.Time) *MessageData {
 	newMsg.Flats = util.FilterUnique(newMsg.Flats, func(i int) int64 {
 		return newMsg.Flats[i].ID
 	})
@@ -153,8 +157,8 @@ func MergeNewFlatsIntoOld(oldMsg, newMsg *MessageData) *MessageData {
 		newFlatsMap[newMsg.Flats[i].ID] = struct{}{}
 	}
 
-	now := time.Now().Format(time.RFC3339)
-	past := time.Now().Add(-10 * 365 * 24 * time.Hour).Format(time.RFC3339)
+	now := observed.Format(time.RFC3339)
+	past := observed.Add(-10 * 365 * 24 * time.Hour).Format(time.RFC3339)
 
 	// map with old flats info
 	oldFlatsMap := make(map[int64]oldFlatInfo)

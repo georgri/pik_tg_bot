@@ -68,7 +68,7 @@ func TestA101CommandsAndHistory(t *testing.T) {
 	seedOffer := offer
 	seedOffer.Price = 11000000
 	seed := downloader.A101Snapshot{GeneratedAt: date.Add(-time.Hour), Offers: map[string]downloader.A101Offer{"10": seedOffer}}
-	first, msgs, blocks, err := mergeA101(&a101Catalog{}, feed, &seed)
+	first, msgs, blocks, err := mergeA101(&feedCatalog{}, feed, &seed)
 	if err != nil || len(msgs) != 0 || len(blocks) != 0 {
 		t.Fatalf("first import: %v %v %v", msgs, blocks, err)
 	}
@@ -160,7 +160,7 @@ func TestA101DumpFromIndentedCatalog(t *testing.T) {
 	t.Cleanup(func() { a101Published.Store(before) })
 	command := interceptCommands(t)
 	offer := downloader.A101Offer{ID: "52053", ProjectID: 3641076, Project: "Деснаречье", Area: 28, Rooms: 1, Floor: 2, Price: 11436320, URL: "https://a101.ru/kvartiry/52053", ReadyYear: 2027, ReadyQuarter: "third"}
-	catalog, _, _, err := mergeA101(&a101Catalog{}, downloader.A101Snapshot{GeneratedAt: time.Now(), Offers: map[string]downloader.A101Offer{offer.ID: offer}}, nil)
+	catalog, _, _, err := mergeA101(&feedCatalog{}, downloader.A101Snapshot{GeneratedAt: time.Now(), Offers: map[string]downloader.A101Offer{offer.ID: offer}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
