@@ -9,6 +9,7 @@ import (
 	"github.com/georgri/pik_tg_bot/pkg/util"
 	"log"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -44,6 +45,9 @@ func RunForever() {
 
 	go GetUpdatesForever(ctx, wg)
 
+	wg.Add(1)
+	go func() { defer wg.Done(); runA101Updates(ctx) }()
+
 	go RunUpdateFlatsForever(ctx, wg)
 
 	<-ctx.Done()
@@ -52,11 +56,11 @@ func RunForever() {
 	shutdownCtx, cancelFunc := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancelFunc()
 
-	var c chan struct{}
+	c := make(chan struct{})
 	go func(c chan struct{}) {
 		wg.Wait()
 		logrotator.CloseLog()
-		c <- struct{}{}
+		close(c)
 	}(c)
 
 	select {
@@ -83,15 +87,16 @@ func RunUpdateFlatsForever(ctx context.Context, wg *sync.WaitGroup) {
 func RunUpdateFlatsOnce(ctx context.Context, wg *sync.WaitGroup) {
 	log.Printf("begin to check for updates")
 
-	envType := util.GetEnvType()
-
 	// 1. Get map of block slug => subscribed channels
 	// 2. Update block slug
 	// 3. Send info to all subscribed channels
 
 	slugs := make(map[string][]int64, 10)
 
-	for _, channelInfo := range ChannelIDs[envType] {
+	for _, channelInfo := range currentChannels() {
+		if strings.HasPrefix(channelInfo.BlockSlug, a101Prefix) {
+			continue
+		}
 		slugs[channelInfo.BlockSlug] = append(slugs[channelInfo.BlockSlug], channelInfo.ChatID)
 	}
 
@@ -120,7 +125,7 @@ func RunUpdateFlatsOnce(ctx context.Context, wg *sync.WaitGroup) {
 	}
 
 	// download info about all the unsubscribed blocks
-	for slug := range BlockSlugs {
+	for slug := range pikBlocks() {
 		if _, ok := slugs[slug]; ok {
 			continue // already processed
 		}
@@ -158,16 +163,20 @@ func ProcessWithSlugAndChatIDs(blockSlug string, chatIDs []int64) {
 		return
 	}
 
+	sendFlatUpdates(blockSlug, chatIDs, msgs)
+}
+
+func sendFlatUpdates(blockSlug string, chatIDs []int64, msgs []string) {
 	for i := range msgs {
 		if len(msgs[i]) > 0 && msgs[i][0] == '!' { // let ! be the magic symbol to send to all known chats
-			err = SendToAllKnownChats(msgs[i])
+			err := SendToAllKnownChats(msgs[i])
 			if err != nil {
 				log.Printf("error while sending message to all known chats about %v: %v", blockSlug, err)
 				return
 			}
 		} else {
 			for _, chatID := range chatIDs {
-				err = SendMessage(chatID, msgs[i])
+				err := SendMessage(chatID, msgs[i])
 				if err != nil {
 					log.Printf("error while sending message in %v (chatID %v): %v", blockSlug, chatID, err)
 					return

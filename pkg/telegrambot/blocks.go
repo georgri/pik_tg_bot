@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/georgri/pik_tg_bot/pkg/util"
+	"html"
 	"log"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const BlocksFile = "data/blocks.json"
@@ -25,6 +28,20 @@ type BlocksFileData struct {
 }
 
 var BlockSlugs BlockInfoMap
+var blocksMu sync.RWMutex
+
+func pikBlocks() BlockInfoMap {
+	blocksMu.RLock()
+	defer blocksMu.RUnlock()
+	return maps.Clone(BlockSlugs)
+}
+
+func lookupPikBlock(slug string) (BlockInfo, bool) {
+	blocksMu.RLock()
+	defer blocksMu.RUnlock()
+	block, ok := BlockSlugs[util.EmbedSlug(slug)]
+	return block, ok
+}
 
 func init() {
 	BlockSlugs = make(BlockInfoMap, len(BlockSlugSlice))
@@ -43,7 +60,7 @@ func init() {
 }
 
 func GetBlockIDBySlug(slug string) int64 {
-	blockInfo, ok := BlockSlugs[util.EmbedSlug(slug)]
+	blockInfo, ok := lookupPikBlock(slug)
 	if !ok {
 		log.Printf("Failed to get blockID by slug %v; embedded: %v", slug, util.EmbedSlug(slug))
 	}
@@ -51,11 +68,14 @@ func GetBlockIDBySlug(slug string) int64 {
 }
 
 func GetBlockURLBySlug(slug string) string {
+	if strings.HasPrefix(slug, a101Prefix) {
+		return fmt.Sprintf("https://t.me/%s?start=dump_%s", util.GetBotUsername(), slug)
+	}
 	return fmt.Sprintf("https://www.pik.ru/%v", slug)
 }
 
 func (b BlockInfo) String() string {
-	return fmt.Sprintf("%v: <a href=\"%v\">%v</a>", b.Name, GetBlockURLBySlug(b.Slug), b.Slug)
+	return fmt.Sprintf("%v: <a href=\"%v\">%v</a>", html.EscapeString(b.Name), GetBlockURLBySlug(b.Slug), b.Slug)
 }
 
 func (b BlockInfo) StringWithSub(subscribed bool) string {
@@ -71,7 +91,7 @@ func (b BlockInfo) StringWithCommand(command string) string {
 		prefix = "✅"
 	}
 	embeddedSlug := util.EmbedSlug(b.Slug)
-	return fmt.Sprintf("%v<a href=\"%v\">%v</a> %v", prefix, GetBlockURLBySlug(b.Slug), b.Name, GetEmbeddedCommand(command, embeddedSlug))
+	return fmt.Sprintf("%v<a href=\"%v\">%v</a> %v", prefix, GetBlockURLBySlug(b.Slug), html.EscapeString(b.Name), GetEmbeddedCommand(command, embeddedSlug))
 }
 
 func GetEmbeddedCommand(command, slug string) string {
@@ -117,6 +137,8 @@ func MergeBlocksWithHardcode(blocks *BlocksFileData) ([]BlockInfo, error) {
 	if len(blocks.BlockList) == 0 {
 		return nil, fmt.Errorf("nothing to merge into hardcode: block list is empty")
 	}
+	blocksMu.Lock()
+	defer blocksMu.Unlock()
 	var newBlocks []BlockInfo
 	for _, block := range blocks.BlockList {
 		block.Slug = strings.TrimLeft(block.Slug, "/")
@@ -130,7 +152,7 @@ func MergeBlocksWithHardcode(blocks *BlocksFileData) ([]BlockInfo, error) {
 
 func SyncBlockStorageToFile() error {
 	blocks := &BlocksFileData{}
-	for _, block := range BlockSlugs {
+	for _, block := range pikBlocks() {
 		blocks.BlockList = append(blocks.BlockList, block)
 	}
 	newContent, err := json.Marshal(blocks.BlockList)

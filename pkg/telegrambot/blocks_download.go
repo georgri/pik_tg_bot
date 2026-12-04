@@ -101,6 +101,10 @@ func UpdateBlocksOnce(wg *sync.WaitGroup) error {
 
 // NotifyAboutNewBlocks notifies all known chats about the new projects
 func NotifyAboutNewBlocks(newBlocks []BlockInfo) error {
+	return notifyNewBlocks(newBlocks, "#NewPikProjects")
+}
+
+func notifyNewBlocks(newBlocks []BlockInfo, heading string) error {
 	if len(newBlocks) == 0 {
 		return nil
 	}
@@ -110,7 +114,7 @@ func NotifyAboutNewBlocks(newBlocks []BlockInfo) error {
 	})
 
 	var res []string
-	res = append(res, "#NewPikProjects\n")
+	res = append(res, heading+"\n")
 	for _, block := range newBlocks {
 		res = append(res, block.String())
 	}
@@ -138,7 +142,7 @@ func SendToAllKnownChats(msg string) error {
 
 func GetAllKnownChatIDs() []int64 {
 	var res []int64
-	for _, chat := range ChannelIDs[util.GetEnvType()] {
+	for _, chat := range currentChannels() {
 		res = append(res, chat.ChatID)
 	}
 	res = util.FilterUnique(res, func(i int) int64 {

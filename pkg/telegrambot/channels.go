@@ -7,7 +7,17 @@ import (
 	"github.com/georgri/pik_tg_bot/pkg/util"
 	"log"
 	"os"
+	"slices"
+	"sync"
 )
+
+var channelsMu sync.RWMutex
+
+func currentChannels() []ChannelInfo {
+	channelsMu.RLock()
+	defer channelsMu.RUnlock()
+	return slices.Clone(ChannelIDs[util.GetEnvType()])
+}
 
 const ChannelsFile = "data/channels.json"
 
@@ -95,13 +105,5 @@ func SyncChannelStorageToFile() error {
 	for envtype, channels := range ChannelIDs {
 		channelsFile.ChannelsMap[envtype.String()] = channels
 	}
-	newContent, err := json.Marshal(channelsFile.ChannelsMap)
-	if err != nil {
-		return err
-	}
-	err = os.WriteFile(ChannelsFile, newContent, 0644)
-	if err != nil {
-		return err
-	}
-	return nil
+	return util.WriteJSONAtomic(ChannelsFile, channelsFile.ChannelsMap)
 }

@@ -7,7 +7,21 @@ Bot to check real estate developer's new offers
 - Output new flats to telegram bot's channel
 - Save new information to a local file
 
-## A101 apartment feed (first stage)
+## A101 in Telegram
+
+The bot checks the A101 apartment feed once per minute. In `/list` and the
+`/dump` picker, A101 projects follow PIK projects. Select a project or use
+`/dump_a101_<project-id>`. The same project key works for `/dumpavg`,
+`/dumpinfo`, subscriptions and apartment history. Listing links open the
+developer’s apartment page.
+
+The daemon saves project inventories and price histories atomically in
+`data/a101_catalog_<env>.json`. Its first import seeds matching production
+prices from an existing `data/a101.json`. Subsequent imports use the same
+new-listing and price-drop rules as PIK. Listings that disappear age out of
+dumps while their history stays available by ID.
+
+## One-shot A101 snapshot
 
 Run from the repository root with Go 1.21+:
 

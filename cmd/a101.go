@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/georgri/pik_tg_bot/pkg/util"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"time"
 
@@ -72,28 +72,8 @@ func runA101(ctx context.Context, path string, out io.Writer, fetch func(context
 	report.ProjectCount = len(projects)
 	sort.Slice(report.New, func(i, j int) bool { return report.New[i].ID < report.New[j].ID })
 	sort.Slice(report.PriceChanges, func(i, j int) bool { return report.PriceChanges[i].ID < report.PriceChanges[j].ID })
-	if err := saveA101(path, current); err != nil {
+	if err := util.WriteJSONAtomic(path, current); err != nil {
 		return fmt.Errorf("save A101 snapshot: %w", err)
 	}
 	return json.NewEncoder(out).Encode(report)
-}
-
-func saveA101(path string, snapshot downloader.A101Snapshot) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".a101-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := json.NewEncoder(tmp).Encode(snapshot); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }

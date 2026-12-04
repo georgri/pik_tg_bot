@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/georgri/pik_tg_bot/pkg/util"
+	"html"
 	"log"
 	"sort"
 	"strconv"
@@ -58,13 +59,15 @@ const (
 // "blockName":"\u0412\u0442\u043e\u0440\u043e\u0439 \u041d\u0430\u0433\u0430\u0442\u0438\u043d\u0441\u043a\u0438\u0439",
 // "blockSlug":"2ngt","finishType":1,"meterPrice":334300,"settlementDate":"2025-06-15","currentBenefitId":114464}
 type Flat struct {
-	ID     int64   `json:"id"`
-	Area   float64 `json:"area"`
-	Floor  int64   `json:"floor"`
-	Metro  Metro   `json:"metro"`
-	Price  int64   `json:"price"` // in rub
-	Rooms  int8    `json:"rooms"`
-	Status string  `json:"status"`
+	ID          int64   `json:"id"`
+	ListingURL  string  `json:"listingUrl,omitempty"`
+	FinishLabel string  `json:"finishLabel,omitempty"`
+	Area        float64 `json:"area"`
+	Floor       int64   `json:"floor"`
+	Metro       Metro   `json:"metro"`
+	Price       int64   `json:"price"` // in rub
+	Rooms       int8    `json:"rooms"`
+	Status      string  `json:"status"`
 	// TODO: find Url plan with areas, maybe with address https://www.pik.ru/flat/819556
 	// https://flat.pik-service.ru/api/v1/flat/819556
 	PlanURL   NullString `json:"planUrl"`   // https:\/\/0.db-estate.cdn.pik-service.ru\/layout\/2022\/06\/13\/1_sem2_2el36_4_2x12_6-1_t_a_90_PgbXHE4ZDppCmmc2.svg
@@ -155,6 +158,7 @@ func (md *MessageData) Copy() *MessageData {
 	}
 	newMsg := &MessageData{LastPage: md.LastPage, Flats: make([]Flat, 0, len(md.Flats))}
 	for _, flat := range md.Flats {
+		flat.PriceHistory = append(PriceHistory(nil), flat.PriceHistory...)
 		newMsg.Flats = append(newMsg.Flats, flat)
 	}
 	return newMsg
@@ -487,7 +491,7 @@ func (md *MessageData) MakeHeader() string {
 	// metroColor := flat.Metro.Color // telegram doesn't support text color :(
 
 	res := fmt.Sprintf("%v new flats in %v:",
-		numFlats, blockName)
+		numFlats, html.EscapeString(string(blockName)))
 
 	return res
 }
@@ -562,6 +566,10 @@ func (f *Flat) StringWithOptions() string {
 	}
 	id := f.ID
 	flatURL := fmt.Sprintf("https://www.pik.ru/flat/%v", id)
+	if f.ListingURL != "" {
+		flatURL = f.ListingURL
+		corp = string(f.BulkName)
+	}
 	area := fmt.Sprintf("%.1f", f.Area)
 	rooms := f.Rooms
 	floor := f.Floor
@@ -574,8 +582,14 @@ func (f *Flat) StringWithOptions() string {
 	settlementQuarter := GetSettlementQuarter(string(f.SettlementDate))
 
 	finishTypeString := GetFinishTypeString(f.FinishType)
+	if f.FinishLabel != "" {
+		finishTypeString = f.FinishLabel
+	}
+	if f.SettlementDate == "unknown" {
+		settlementQuarter = "срок не указан"
+	}
 
-	res := fmt.Sprintf("%v: <a href=\"%v\">%vr, %vm2</a>, %vR, f%v%v, %v, %v", corp, flatURL, rooms, area, price, floor, reserve, settlementQuarter, finishTypeString)
+	res := fmt.Sprintf("%v: <a href=\"%v\">%vr, %vm2</a>, %vR, f%v%v, %v, %v", html.EscapeString(corp), html.EscapeString(flatURL), rooms, area, price, floor, reserve, settlementQuarter, html.EscapeString(finishTypeString))
 
 	var priceInfo []string
 	avgPrice := f.formatAvgPrice()
@@ -720,7 +734,7 @@ func (md *PriceDropMessageData) MakeHeader(prompt string) string {
 	blockName := flat.BlockName
 
 	res := fmt.Sprintf("%v %v %v:",
-		numFlats, prompt, blockName)
+		numFlats, prompt, html.EscapeString(string(blockName)))
 
 	return res
 }

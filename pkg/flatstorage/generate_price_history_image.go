@@ -60,7 +60,19 @@ func generatePriceChart(minHistory, maxHistory PriceHistoryWithOptions) ([]byte,
 			Name:           "Price (₽)",
 			ValueFormatter: chart.IntValueFormatter,
 		},
-		Series: []chart.Series{minSeries, maxSeries},
+	}
+
+	if len(minSeries.XValues) > 0 {
+		graph.Series = append(graph.Series, minSeries)
+	}
+	if len(maxSeries.XValues) > 0 {
+		graph.Series = append(graph.Series, maxSeries)
+	}
+	if len(graph.Series) == 0 {
+		return nil, nil
+	}
+	if len(maxSeries.XValues) == 0 {
+		graph.Title = "Minimum Prices Over Time"
 	}
 
 	var pngBuf bytes.Buffer

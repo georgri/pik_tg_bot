@@ -29,30 +29,36 @@ func sendHello(chatID int64, username string) {
 
 func sendList(chatID int64, command string) {
 
-	subscribedTo := GetChatSubscriptions(chatID)
-
-	var complexes []string
-	for _, comp := range util.SortedKeysByFunc(BlockSlugs, func(a, b string) bool {
-		return BlockSlugs[a].Name < BlockSlugs[b].Name
-	}) {
-		if strings.Contains(command, "dump") {
-			complexes = append(complexes, BlockSlugs[comp].StringWithCommand(command))
-		} else {
-			isSubscribed := subscribedTo[comp]
-			complexes = append(complexes, BlockSlugs[comp].StringWithSub(isSubscribed))
-		}
-	}
-	msg := fmt.Sprintf("List of known complexes:\n") + strings.Join(complexes, "\n")
+	msg := formatList(command, GetChatSubscriptions(chatID), pikBlocks(), a101Published.Load().blocks())
 	err := SendMessage(chatID, msg)
 	if err != nil {
 		log.Printf("failed to send list of all blocks to chatID %v: %v", chatID, err)
 	}
 }
 
+func formatList(command string, subscribed map[string]bool, pik, a101 BlockInfoMap) string {
+	var lines []string
+	appendGroup := func(title string, blocks BlockInfoMap) {
+		lines = append(lines, title)
+		for _, slug := range util.SortedKeysByFunc(blocks, func(a, b string) bool { return blocks[a].Name < blocks[b].Name }) {
+			block := blocks[slug]
+			if strings.Contains(command, "dump") {
+				lines = append(lines, block.StringWithCommand(command))
+			} else {
+				lines = append(lines, block.StringWithSub(subscribed[slug]))
+			}
+		}
+	}
+	appendGroup("ПИК", pik)
+	if len(a101) > 0 {
+		appendGroup("\nА101", a101)
+	}
+	return strings.Join(lines, "\n")
+}
+
 func GetChatSubscriptions(chatID int64) map[string]bool {
-	envtype := util.GetEnvType()
 	res := make(map[string]bool, 10)
-	for _, channel := range ChannelIDs[envtype] {
+	for _, channel := range currentChannels() {
 		if channel.ChatID == chatID {
 			res[channel.BlockSlug] = true
 		}
@@ -63,7 +69,10 @@ func GetChatSubscriptions(chatID int64) map[string]bool {
 func validateSlug(chatID int64, slug string, command string) (string, error) {
 	slug = strings.TrimLeft(strings.TrimSpace(slug), "/")
 
-	_, slugIsValid := BlockSlugs[util.EmbedSlug(slug)]
+	_, slugIsValid := lookupPikBlock(slug)
+	if strings.HasPrefix(slug, a101Prefix) {
+		slugIsValid = a101Published.Load().project(slug) != nil
+	}
 
 	if len(slug) == 0 || !slugIsValid {
 		sendList(chatID, command)
@@ -82,14 +91,9 @@ func sendDump(chatID int64, slug string, command string) {
 
 	var msg string
 
-	// send all known flats for complex with slug "slug"
-	fileName := flatstorage.GetStorageFileNameByBlockSlug(slug)
-	if !flatstorage.FileExists(fileName) {
-		log.Printf("failed to dump flats for slug %v: %v", slug, err)
-	}
-	allFlatsMessageData, err := flatstorage.ReadFlatStorage(fileName)
+	allFlatsMessageData, err := projectFlats(slug)
 	if err != nil {
-		log.Printf("failed to read file with flats %v: %v", fileName, err)
+		log.Printf("failed to read flats for %v: %v", slug, err)
 		return
 	}
 
@@ -126,14 +130,9 @@ func sendInfo(chatID int64, slugAndFlatID string, command string) {
 
 	var msg string
 
-	// send info about flat with given ID
-	fileName := flatstorage.GetStorageFileNameByBlockSlug(slug)
-	if !flatstorage.FileExists(fileName) {
-		log.Printf("failed to get filename for slug %v: %v", slug, err)
-	}
-	allFlatsMessageData, err := flatstorage.ReadFlatStorage(fileName)
+	allFlatsMessageData, err := projectFlats(slug)
 	if err != nil {
-		log.Printf("failed to read file with flats %v: %v", fileName, err)
+		log.Printf("failed to read flats for %v: %v", slug, err)
 		return
 	}
 
@@ -159,10 +158,12 @@ func sendInfo(chatID int64, slugAndFlatID string, command string) {
 	}
 	msg, img := allFlatsMessageData.GetInfoToSend(stats)
 
-	SendMessageWithImgAsync(chatID, msg, img, "min and max prices (with 2 week window) for similar flats in reserved status", false)
+	SendMessageWithImgAsync(chatID, msg, img, "Prices for similar apartments (two-week window)", false)
 }
 
 func AddNewSubscriber(chatID int64, slug string) error {
+	channelsMu.Lock()
+	defer channelsMu.Unlock()
 	envtype := util.GetEnvType()
 	ChannelIDs[envtype] = append(ChannelIDs[envtype], ChannelInfo{
 		ChatID:    chatID,
@@ -180,6 +181,8 @@ func AddNewSubscriber(chatID int64, slug string) error {
 }
 
 func RemoveSubscriber(chatID int64, slug string) error {
+	channelsMu.Lock()
+	defer channelsMu.Unlock()
 	envtype := util.GetEnvType()
 
 	indexToRemove := -1
@@ -193,10 +196,12 @@ func RemoveSubscriber(chatID int64, slug string) error {
 		return fmt.Errorf("chat %v was not subscribed to %v", chatID, slug)
 	}
 
+	removed := ChannelIDs[envtype][indexToRemove]
 	ChannelIDs[envtype] = util.RemoveSliceElement(ChannelIDs[envtype], indexToRemove)
 
 	err := SyncChannelStorageToFile()
 	if err != nil {
+		ChannelIDs[envtype] = append(ChannelIDs[envtype], removed)
 		return err
 	}
 
@@ -204,9 +209,8 @@ func RemoveSubscriber(chatID int64, slug string) error {
 }
 
 func CheckSubscribed(chatID int64, slug string) bool {
-	envtype := util.GetEnvType()
 
-	for _, subscription := range ChannelIDs[envtype] {
+	for _, subscription := range currentChannels() {
 		if subscription.BlockSlug == slug && subscription.ChatID == chatID {
 			return true
 		}

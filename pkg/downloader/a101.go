@@ -20,12 +20,20 @@ const maxA101Feed = 96 << 20 // The live feed is about 35 MB before compression.
 var a101Client = &http.Client{Timeout: 2 * time.Minute}
 
 type A101Offer struct {
-	ID      string  `json:"id"`
-	Project string  `json:"project"`
-	URL     string  `json:"url"`
-	Price   int64   `json:"price_rub"`
-	Area    float64 `json:"area_m2,omitempty"`
-	Region  string  `json:"region,omitempty"`
+	ID           string  `json:"id"`
+	Project      string  `json:"project"`
+	URL          string  `json:"url"`
+	Price        int64   `json:"price_rub"`
+	Area         float64 `json:"area_m2,omitempty"`
+	Region       string  `json:"region,omitempty"`
+	ProjectID    int64   `json:"project_id,omitempty"`
+	Rooms        int8    `json:"rooms,omitempty"`
+	Floor        int64   `json:"floor,omitempty"`
+	Section      string  `json:"section,omitempty"`
+	Renovation   string  `json:"renovation,omitempty"`
+	Ready        bool    `json:"ready,omitempty"`
+	ReadyYear    int     `json:"ready_year,omitempty"`
+	ReadyQuarter string  `json:"ready_quarter,omitempty"`
 }
 
 type A101Snapshot struct {
@@ -44,15 +52,29 @@ type a101XMLOffer struct {
 	Currency     string  `xml:"price>currency"`
 	Area         float64 `xml:"area>value"`
 	Region       string  `xml:"location>region"`
+	ProjectID    int64   `xml:"yandex-building-id"`
+	Rooms        int8    `xml:"rooms"`
+	Floor        int64   `xml:"floor"`
+	Section      string  `xml:"building-section"`
+	Renovation   string  `xml:"renovation"`
+	Ready        bool    `xml:"is-building-ready"`
+	ReadyYear    int     `xml:"building-ready-year"`
+	ReadyQuarter string  `xml:"building-ready-quarter"`
 }
 
 // FetchA101 reads a full snapshot of residential apartments for sale.
 // It uses a separate timeout and does not apply the PIK JSON retry logic.
 func FetchA101(ctx context.Context) (A101Snapshot, error) {
-	return fetchA101(ctx, a101Client, A101FeedURL)
+	return FetchA101Since(ctx, time.Time{})
 }
 
-func fetchA101(ctx context.Context, client *http.Client, endpoint string) (A101Snapshot, error) {
+// FetchA101Since stops reading the feed when its generation date matches a
+// previously imported snapshot. A nil Offers map denotes that exact match.
+func FetchA101Since(ctx context.Context, previous time.Time) (A101Snapshot, error) {
+	return fetchA101(ctx, a101Client, A101FeedURL, previous)
+}
+
+func fetchA101(ctx context.Context, client *http.Client, endpoint string, previous time.Time) (A101Snapshot, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return A101Snapshot{}, err
@@ -70,14 +92,14 @@ func fetchA101(ctx context.Context, client *http.Client, endpoint string) (A101S
 		return A101Snapshot{}, fmt.Errorf("A101 feed exceeds %d bytes", maxA101Feed)
 	}
 	body := &io.LimitedReader{R: resp.Body, N: maxA101Feed + 1}
-	snapshot, err := parseA101(body)
+	snapshot, err := parseA101(body, previous)
 	if body.N == 0 {
 		return A101Snapshot{}, fmt.Errorf("A101 feed exceeds %d bytes", maxA101Feed)
 	}
 	return snapshot, err
 }
 
-func parseA101(r io.Reader) (A101Snapshot, error) {
+func parseA101(r io.Reader, previous time.Time) (A101Snapshot, error) {
 	d := xml.NewDecoder(r)
 	snapshot := A101Snapshot{Offers: make(map[string]A101Offer)}
 	root := xml.Name{Space: a101Namespace, Local: "realty-feed"}
@@ -125,6 +147,9 @@ func parseA101(r io.Reader) (A101Snapshot, error) {
 				if err != nil {
 					return A101Snapshot{}, fmt.Errorf("A101 generation date: %w", err)
 				}
+				if !previous.IsZero() && snapshot.GeneratedAt.Equal(previous) {
+					return A101Snapshot{GeneratedAt: previous}, nil
+				}
 			case "offer":
 				var offer a101XMLOffer
 				if err := d.DecodeElement(&offer, &element); err != nil {
@@ -145,7 +170,11 @@ func parseA101(r io.Reader) (A101Snapshot, error) {
 				if _, exists := snapshot.Offers[id]; exists {
 					return A101Snapshot{}, fmt.Errorf("duplicate A101 apartment ID %q", id)
 				}
-				snapshot.Offers[id] = A101Offer{id, project, rawURL, price, offer.Area, strings.TrimSpace(offer.Region)}
+				snapshot.Offers[id] = A101Offer{
+					ID: id, Project: project, URL: rawURL, Price: price, Area: offer.Area, Region: strings.TrimSpace(offer.Region),
+					ProjectID: offer.ProjectID, Rooms: offer.Rooms, Floor: offer.Floor, Section: offer.Section,
+					Renovation: offer.Renovation, Ready: offer.Ready, ReadyYear: offer.ReadyYear, ReadyQuarter: offer.ReadyQuarter,
+				}
 			default:
 				if err := d.Skip(); err != nil {
 					return A101Snapshot{}, err

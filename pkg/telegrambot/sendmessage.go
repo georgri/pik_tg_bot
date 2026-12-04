@@ -3,13 +3,16 @@ package telegrambot
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/georgri/pik_tg_bot/pkg/util"
+	"io"
 	"log"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 const (
@@ -33,15 +36,15 @@ var messageChannel chan telegramMessage
 
 func init() {
 	messageChannel = make(chan telegramMessage, 1024)
-	go func() {
+	go func(messages <-chan telegramMessage) {
 		// TODO: graceful degradation?
-		for msg := range messageChannel {
+		for msg := range messages {
 			err := SendMessageWithPin(msg.chatID, msg.text, msg.img, msg.imgCaption, msg.mustPin)
 			if err != nil {
 				log.Printf("failed to send message to chatID %v: %v", msg.chatID, err)
 			}
 		}
-	}()
+	}(messageChannel)
 }
 
 func SendTestMessage(text string) error {
@@ -149,6 +152,10 @@ func PinMessage(token string, chatID int64, messageID int64) error {
 }
 
 type SendResponse struct {
+	Description string `json:"description"`
+	Parameters  struct {
+		RetryAfter int `json:"retry_after"`
+	} `json:"parameters"`
 	OK     bool `json:"ok"`
 	Result struct {
 		MessageId int64 `json:"message_id"`
@@ -165,35 +172,27 @@ func sendMessageWithToken(token string, chatID int64, text string) (int64, error
 		"parse_mode":               []string{"HTML"},
 		"disable_web_page_preview": []string{"True"},
 	}
-	// post http request
-	resp, err := http.PostForm(sendMessageUrl, values)
-	if err != nil {
-		return 0, err
+	// A large apartment dump spans many messages. Resume at the rejected
+	// chunk when Telegram returns an explicit flood-control delay.
+	for attempt := 0; ; attempt++ {
+		resp, err := http.PostForm(sendMessageUrl, values)
+		if err != nil {
+			return 0, fmt.Errorf("sendMessage transport failed: %w", errors.Unwrap(err))
+		}
+		var result SendResponse
+		err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result)
+		resp.Body.Close()
+		if err != nil {
+			return 0, fmt.Errorf("decode sendMessage response (HTTP %d): %w", resp.StatusCode, err)
+		}
+		if result.OK {
+			return result.Result.MessageId, nil
+		}
+		if resp.StatusCode != http.StatusTooManyRequests || result.Parameters.RetryAfter <= 0 || attempt >= 3 {
+			return 0, fmt.Errorf("sendMessage HTTP %d: %s", resp.StatusCode, result.Description)
+		}
+		time.Sleep(time.Duration(result.Parameters.RetryAfter) * time.Second)
 	}
-
-	if resp.ContentLength < 0 {
-		return 0, fmt.Errorf("can't read body because content len < 0: %v", resp.Request.URL)
-	}
-
-	// example of response:
-	// {"ok":true,"result":{"message_id":5,"sender_chat":{"id":-1002057808675,"title":"Pik checker bot tester","username":"pik_checker_bot_tester","type":"channel"},"chat":{"id":-1002057808675,"title":"Pik checker bot tester","username":"pik_checker_bot_tester","type":"channel"},"date":1701824824,"text":"hello_friend"}}
-	body := make([]byte, resp.ContentLength)
-	_, err = resp.Body.Read(body)
-	if err != nil {
-		return 0, fmt.Errorf("error while reading Body: %v", resp.Request.URL)
-	}
-
-	sendResponse := &SendResponse{}
-	err = json.Unmarshal(body, sendResponse)
-	if err != nil {
-		return 0, fmt.Errorf("error while unmarshalling Body: %v", string(body))
-	}
-
-	if !sendResponse.OK {
-		return 0, fmt.Errorf("send response is not OK: %v", string(body))
-	}
-
-	return sendResponse.Result.MessageId, nil
 }
 
 func sendImageWithToken(botToken string, chatID int64, caption string, imageData []byte) error {

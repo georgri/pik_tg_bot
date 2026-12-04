@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const a101Header = `<?xml version="1.0"?><realty-feed xmlns="` + a101Namespace + `"><generation-date>2026-12-03T13:11:38.339128+03:00</generation-date>`
@@ -17,7 +18,7 @@ func TestParseA101(t *testing.T) {
 	other := strings.Replace(a101Entry, "квартира", "гараж", 1)
 	spb := strings.ReplaceAll(a101Entry, "40698", "41959")
 	spb = strings.Replace(spb, "https://a101.ru", "https://spb.a101.ru", 1)
-	got, err := parseA101(strings.NewReader(a101Header + a101Entry + other + spb + a101End))
+	got, err := parseA101(strings.NewReader(a101Header+a101Entry+other+spb+a101End), time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +42,7 @@ func TestParseA101RejectsInvalidSnapshot(t *testing.T) {
 		"unsafe URL": a101Header + strings.Replace(a101Entry, "https://a101.ru", "https://example.com", 1) + a101End,
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := parseA101(strings.NewReader(input))
+			got, err := parseA101(strings.NewReader(input), time.Time{})
 			if err == nil || len(got.Offers) != 0 {
 				t.Fatalf("got %+v, %v; want error with no offers", got, err)
 			}
@@ -62,11 +63,27 @@ func TestFetchA101(t *testing.T) {
 		fmt.Fprint(w, a101Header+a101Entry+a101End)
 	}))
 	defer server.Close()
-	got, err := fetchA101(context.Background(), server.Client(), server.URL+"/feed")
+	got, err := fetchA101(context.Background(), server.Client(), server.URL+"/feed", time.Time{})
 	if err != nil || len(got.Offers) != 1 {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if _, err := fetchA101(context.Background(), server.Client(), server.URL+"/missing"); err == nil || !strings.Contains(err.Error(), "503") {
+	if _, err := fetchA101(context.Background(), server.Client(), server.URL+"/missing", time.Time{}); err == nil || !strings.Contains(err.Error(), "503") {
 		t.Fatalf("expected an HTTP 503 error, got %v", err)
+	}
+}
+
+func TestA101UnchangedFeedSkipsOfferBody(t *testing.T) {
+	date, err := time.Parse(time.RFC3339, "2026-12-03T13:11:38.339128+03:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The reader ends before the first apartment, like a connection closed
+	// after matching the date against a previously validated snapshot.
+	got, err := parseA101(strings.NewReader(a101Header), date)
+	if err != nil || !got.GeneratedAt.Equal(date) || got.Offers != nil {
+		t.Fatalf("expected unchanged: %+v %v", got, err)
+	}
+	if _, err = parseA101(strings.NewReader(a101Header), date.Add(-time.Hour)); err == nil {
+		t.Fatal("accepted incomplete newer generation")
 	}
 }
