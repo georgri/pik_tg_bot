@@ -583,13 +583,19 @@ func (f *Flat) StringWithOptions() string {
 
 	finishTypeString := GetFinishTypeString(f.FinishType)
 	if f.FinishLabel != "" {
-		finishTypeString = f.FinishLabel
+		finishTypeString = strings.TrimSuffix(f.FinishLabel, " отделка")
+		if finishTypeString == "отделка не указана" {
+			finishTypeString = ""
+		}
 	}
 	if f.SettlementDate == "unknown" {
 		settlementQuarter = "срок не указан"
 	}
 
-	res := fmt.Sprintf("%v: <a href=\"%v\">%vr, %vm2</a>, %vR, f%v%v, %v, %v", html.EscapeString(corp), html.EscapeString(flatURL), rooms, area, price, floor, reserve, settlementQuarter, html.EscapeString(finishTypeString))
+	res := fmt.Sprintf("%v: <a href=\"%v\">%vr, %vm2</a>, %vR, f%v%v, %v", html.EscapeString(corp), html.EscapeString(flatURL), rooms, area, price, floor, reserve, settlementQuarter)
+	if finishTypeString != "" {
+		res += ", " + html.EscapeString(finishTypeString)
+	}
 
 	var priceInfo []string
 	avgPrice := f.formatAvgPrice()

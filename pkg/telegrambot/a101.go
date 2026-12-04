@@ -53,6 +53,19 @@ func readA101Catalog(path string) (*a101Catalog, error) {
 		if p == nil || p.Name == "" || len(p.Flats) == 0 || p.GetBlockSlug() != slug {
 			return nil, fmt.Errorf("invalid A101 project %q", slug)
 		}
+		p.Name = util.SingleLine(p.Name)
+		for i := range p.Flats {
+			flat := &p.Flats[i]
+			flat.BlockName = flatstorage.NullString(util.SingleLine(string(flat.BlockName)))
+			flat.BulkName = flatstorage.NullString(util.SingleLine(string(flat.BulkName)))
+			label := util.SingleLine(flat.FinishLabel)
+			finish := a101FinishType(label)
+			if flat.FinishLabel != label || flat.FinishType != finish {
+				flat.FinishLabel, flat.FinishType = label, finish
+				// Recalculate the averages from currently advertised offers on the first poll.
+				catalog.ImportedAt = time.Time{}
+			}
+		}
 	}
 	return &catalog, nil
 }
@@ -85,6 +98,19 @@ func projectFlats(slug string) (*flatstorage.MessageData, error) {
 	return flatstorage.ReadFlatStorage(flatstorage.GetStorageFileNameByBlockSlug(slug))
 }
 
+func a101FinishType(label string) int8 {
+	switch label {
+	case "чистовая отделка", "под ключ":
+		return 1
+	case "предчистовая отделка", "white box":
+		return 2
+	case "черновая отделка":
+		return 3
+	default:
+		return 0
+	}
+}
+
 func a101Flat(o downloader.A101Offer) (flatstorage.Flat, error) {
 	id, err := strconv.ParseInt(o.ID, 10, 64)
 	if err != nil || id <= 0 || o.ProjectID <= 0 || o.Area < 1 {
@@ -97,22 +123,13 @@ func a101Flat(o downloader.A101Offer) (flatstorage.Flat, error) {
 	} else if month := map[string]int{"first": 3, "second": 6, "third": 9, "fourth": 12}[o.ReadyQuarter]; month != 0 && o.ReadyYear > 0 {
 		date = fmt.Sprintf("%04d-%02d-01", o.ReadyYear, month)
 	}
-	var finish int8
-	switch o.Renovation {
-	case "чистовая отделка", "под ключ":
-		finish = 1
-	case "предчистовая отделка", "white box":
-		finish = 2
-	case "черновая отделка":
-		finish = 3
-	}
 	label := o.Renovation
 	if label == "" {
 		label = "отделка не указана"
 	}
 	return flatstorage.Flat{ID: id, ListingURL: o.URL, Area: o.Area, Price: o.Price, Rooms: o.Rooms, Floor: o.Floor,
 		BlockName: flatstorage.NullString(o.Project), BlockSlug: flatstorage.NullString(slug), BulkName: flatstorage.NullString(o.Section),
-		FinishType: finish, FinishLabel: label, SettlementDate: flatstorage.NullString(date), Status: "free"}, nil
+		FinishType: a101FinishType(label), FinishLabel: label, SettlementDate: flatstorage.NullString(date), Status: "free"}, nil
 }
 
 // Use prices already observed by the previous one-shot production release as

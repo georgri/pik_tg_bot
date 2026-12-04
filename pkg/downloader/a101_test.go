@@ -11,7 +11,9 @@ import (
 )
 
 const a101Header = `<?xml version="1.0"?><realty-feed xmlns="` + a101Namespace + `"><generation-date>2026-12-03T13:11:38.339128+03:00</generation-date>`
-const a101Entry = `<offer internal-id="40698"><type>продажа</type><property-type>жилая</property-type><category>квартира</category><url>https://a101.ru/kvartiry/40698</url><price><value>19645812</value><currency>RUR</currency></price><building-name>Дзен-кварталы</building-name><area><value>56.4</value></area><location><region>Москва</region></location></offer>`
+const a101Entry = `<offer internal-id="40698"><type>продажа</type><property-type>жилая</property-type><category>квартира</category><url>https://a101.ru/kvartiry/40698</url><price><value>19645812</value><currency>RUR</currency></price><building-name>Дзен-кварталы</building-name><renovation>
+   черновая&#x20;    отделка
+</renovation><building-section>  7.1  </building-section><area><value>56.4</value></area><location><region>Москва</region></location></offer>`
 const a101End = `</realty-feed>`
 
 func TestParseA101(t *testing.T) {
@@ -24,7 +26,7 @@ func TestParseA101(t *testing.T) {
 	}
 	want := A101Offer{
 		ID: "40698", Project: "Дзен-кварталы", URL: "https://a101.ru/kvartiry/40698",
-		Price: 19645812, Area: 56.4, Region: "Москва",
+		Price: 19645812, Area: 56.4, Region: "Москва", Renovation: "черновая отделка", Section: "7.1",
 	}
 	if len(got.Offers) != 2 || got.Offers["41959"].URL != "https://spb.a101.ru/kvartiry/41959" || got.Offers["40698"] != want || got.GeneratedAt.IsZero() {
 		t.Fatalf("unexpected snapshot: %+v", got)

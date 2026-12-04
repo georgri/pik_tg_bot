@@ -8,6 +8,11 @@ import (
 	"golang.org/x/exp/constraints"
 )
 
+// SingleLine collapses whitespace in text fields taken from developer feeds.
+func SingleLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
 // ThousandSep format int with thousands divided by sep
 func ThousandSep(n int64, sep string) string {
 	s := fmt.Sprintf("%v", n)

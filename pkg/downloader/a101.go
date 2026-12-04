@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/georgri/pik_tg_bot/pkg/util"
 )
 
 const A101FeedURL = "https://cdn.a101.ru/feeds/yandex/"
@@ -158,7 +160,7 @@ func parseA101(r io.Reader, previous time.Time) (A101Snapshot, error) {
 				if offer.Type != "продажа" || offer.PropertyType != "жилая" || offer.Category != "квартира" {
 					continue
 				}
-				id, project := strings.TrimSpace(offer.ID), strings.TrimSpace(offer.Project)
+				id, project := strings.TrimSpace(offer.ID), util.SingleLine(offer.Project)
 				rawURL := strings.TrimSpace(offer.URL)
 				link, linkErr := url.Parse(rawURL)
 				price, priceErr := strconv.ParseInt(strings.TrimSpace(offer.Price), 10, 64)
@@ -172,8 +174,8 @@ func parseA101(r io.Reader, previous time.Time) (A101Snapshot, error) {
 				}
 				snapshot.Offers[id] = A101Offer{
 					ID: id, Project: project, URL: rawURL, Price: price, Area: offer.Area, Region: strings.TrimSpace(offer.Region),
-					ProjectID: offer.ProjectID, Rooms: offer.Rooms, Floor: offer.Floor, Section: offer.Section,
-					Renovation: offer.Renovation, Ready: offer.Ready, ReadyYear: offer.ReadyYear, ReadyQuarter: offer.ReadyQuarter,
+					ProjectID: offer.ProjectID, Rooms: offer.Rooms, Floor: offer.Floor, Section: util.SingleLine(offer.Section),
+					Renovation: util.SingleLine(offer.Renovation), Ready: offer.Ready, ReadyYear: offer.ReadyYear, ReadyQuarter: strings.TrimSpace(offer.ReadyQuarter),
 				}
 			default:
 				if err := d.Skip(); err != nil {

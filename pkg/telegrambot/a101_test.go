@@ -148,6 +148,37 @@ func TestA101CommandsAndHistory(t *testing.T) {
 	}
 }
 
+func TestA101DumpFromIndentedCatalog(t *testing.T) {
+	before := a101Published.Load()
+	t.Cleanup(func() { a101Published.Store(before) })
+	command := interceptCommands(t)
+	offer := downloader.A101Offer{ID: "52053", ProjectID: 3641076, Project: "Деснаречье", Area: 28, Rooms: 1, Floor: 2, Price: 11436320, URL: "https://a101.ru/kvartiry/52053", ReadyYear: 2027, ReadyQuarter: "third"}
+	catalog, _, _, err := mergeA101(&a101Catalog{}, downloader.A101Snapshot{GeneratedAt: time.Now(), Offers: map[string]downloader.A101Offer{offer.ID: offer}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &catalog.Projects["a101_3641076"].Flats[0]
+	f.BulkName = "  7.1\n"
+	f.FinishLabel = "\r\n       \n  черновая\u00a0  отделка\n  "
+	f.FinishType = 0
+	path := filepath.Join(t.TempDir(), "catalog.json")
+	if err := util.WriteJSONAtomic(path, catalog); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := readA101Catalog(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !saved.ImportedAt.IsZero() || saved.Projects["a101_3641076"].Flats[0].FinishType != 3 {
+		t.Fatal("old finish classification or averages retained")
+	}
+	a101Published.Store(saved)
+	lines := strings.Split(command("/dump_a101_3641076"), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[1], "7.1: ") || !strings.Contains(lines[1], ", f2, 27Q3, черновая, <a ") || strings.Contains(lines[1], "  ") {
+		t.Fatalf("expected one compact listing: %q", lines)
+	}
+}
+
 func TestA101LiveCommands(t *testing.T) {
 	if os.Getenv("A101_LIVE") != "1" {
 		t.Skip("set A101_LIVE=1 for the real A101 feed")
