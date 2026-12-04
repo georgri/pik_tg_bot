@@ -577,17 +577,14 @@ func (f *Flat) StringWithOptions() string {
 
 	settlementQuarter := GetSettlementQuarter(string(f.SettlementDate))
 
-	finishTypeString := GetFinishTypeString(f.FinishType)
-	if f.FinishLabel != "" {
-		finishTypeString = strings.TrimSuffix(f.FinishLabel, " отделка")
-		switch finishTypeString {
-		case "черновая":
-			finishTypeString = "черн"
-		case "чистовая":
-			finishTypeString = "чист"
-		case "отделка не указана":
-			finishTypeString = ""
-		}
+	finishTypeString := f.FinishName()
+	switch finishTypeString {
+	case "черновая":
+		finishTypeString = "черн"
+	case "чистовая":
+		finishTypeString = "чист"
+	case "отделка не указана":
+		finishTypeString = ""
 	}
 	if f.SettlementDate == "unknown" {
 		settlementQuarter = "срок не указан"
@@ -686,6 +683,13 @@ func GetSettlementQuarter(settlementDate string) string {
 	quarter := ((month - 1) / 3) + 1
 	year = year[2:]
 	return fmt.Sprintf("%vQ%v", year, quarter)
+}
+
+func (f *Flat) FinishName() string {
+	if f.FinishLabel != "" {
+		return strings.TrimSuffix(f.FinishLabel, " отделка")
+	}
+	return GetFinishTypeString(f.FinishType)
 }
 
 func GetFinishTypeString(finishType int8) string {

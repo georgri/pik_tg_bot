@@ -81,7 +81,7 @@ func validateSlug(chatID int64, slug string, command string) (string, error) {
 	return slug, nil
 }
 
-func sendDump(chatID int64, slug string, command string) {
+func sendDump(chatID int64, slug string, command string, filters dumpFilter) {
 
 	slug, err := validateSlug(chatID, slug, command)
 	if err != nil {
@@ -97,18 +97,23 @@ func sendDump(chatID int64, slug string, command string) {
 		return
 	}
 
-	// output recently updated only
+	// Build the menu from the whole project before narrowing the result.
 	now := time.Now()
+	menu := newProjectMenu(chatID, slug, command, filters, allFlatsMessageData.Flats, now)
 	allFlatsMessageData.Flats = util.FilterSliceInPlace(allFlatsMessageData.Flats, func(i int) bool {
-		return allFlatsMessageData.Flats[i].RecentlyUpdated(now)
+		flat := &allFlatsMessageData.Flats[i]
+		return flat.RecentlyUpdated(now) && filters.matches(flat)
 	})
 
 	msg = allFlatsMessageData.StringWithOptions(command == DumpAvgCommand, command == DumpInfoCommand)
 	if len(allFlatsMessageData.Flats) == 0 {
 		msg = fmt.Sprintf("No known flats for complex %v", slug)
+		if filters != (dumpFilter{}) {
+			msg = "По выбранным фильтрам квартир нет."
+		}
 	}
 
-	SendMessageWithPinAsync(chatID, msg, true)
+	messageChannel <- telegramMessage{chatID: chatID, text: msg, mustPin: true, menu: menu}
 }
 
 func sendInfo(chatID int64, slugAndFlatID string, command string) {
@@ -158,7 +163,8 @@ func sendInfo(chatID int64, slugAndFlatID string, command string) {
 	}
 	msg, img := allFlatsMessageData.GetInfoToSend(stats)
 
-	SendMessageWithImgAsync(chatID, msg, img, "Prices for similar apartments (two-week window)", false)
+	menu := newProjectMenu(chatID, slug, DumpCommand, dumpFilter{}, allFlats, time.Now())
+	messageChannel <- telegramMessage{chatID: chatID, text: msg, img: img, imgCaption: "Prices for similar apartments (two-week window)", menu: menu}
 }
 
 func AddNewSubscriber(chatID int64, slug string) error {
@@ -275,7 +281,7 @@ func unsubscribeChat(chatID int64, slug string) {
 		// send already subscribed message
 		err = SendMessage(chatID, fmt.Sprintf("You are not currently subscribed to complex %v.\n"+
 			"To subscribe: /%v_%v\n"+
-			"To view all flats: /%v_%v", slug, DumpCommand, embeddedSlug, SubscribeCommand, embeddedSlug))
+			"To view all flats: /%v_%v", slug, SubscribeCommand, embeddedSlug, DumpCommand, embeddedSlug))
 		if err != nil {
 			log.Printf("failed to send already unsubscribed message to %v: %v", chatID, err)
 		}

@@ -32,7 +32,8 @@ var LatestKnownUpdateID int64
 // "message":{"message_id":4,"from":{"id":258990915,"is_bot":false,"first_name":"Georgy","last_name":"Riskov","username":"georgri","language_code":"ru","is_premium":true},"chat":{"id":258990915,"first_name":"Georgy","last_name":"Riskov","username":"georgri","type":"private"},"date":1716056626,"text":"/hello","entities":[{"offset":0,"length":6,"type":"bot_command"}]}},{"update_id":231999260,
 // "message":{"message_id":5,"from":{"id":258990915,"is_bot":false,"first_name":"Georgy","last_name":"Riskov","username":"georgri","language_code":"ru","is_premium":true},"chat":{"id":258990915,"first_name":"Georgy","last_name":"Riskov","username":"georgri","type":"private"},"date":1716056923,"text":"\u043f\u0440\u0438\u0432\u0435\u0442!"}}]}
 type UpdateStruct struct {
-	UpdateId    int64 `json:"update_id"`
+	UpdateId    int64         `json:"update_id"`
+	Callback    *menuCallback `json:"callback_query,omitempty"`
 	ChannelPost struct {
 		MessageId  int64 `json:"message_id"`
 		SenderChat struct {
@@ -114,12 +115,12 @@ func GetUpdatesOnce() (*BotUpdatesStruct, error) {
 	// also need params (see https://core.telegram.org/bots/api#getting-updates):
 	// offset = latest known update_id + 1
 	// limit = 100
-	// allowed_updates = ["message"]
+	// allowed_updates = ["message","callback_query"]
 	// timeout = 300 (seconds)
 	values := url.Values{
 		"offset":          []string{fmt.Sprintf("%v", LatestKnownUpdateID+1)},
 		"limit":           []string{fmt.Sprintf("%v", getUpdatesLimitMessages)},
-		"allowed_updates": []string{"message"},
+		"allowed_updates": []string{`["message","callback_query"]`},
 		"timeout":         []string{fmt.Sprintf("%v", getUpdatesPollTimeoutSeconds)},
 	}
 
@@ -186,17 +187,17 @@ func GetUpdatesOnce() (*BotUpdatesStruct, error) {
 		// If unmarshal didn't populate fields, still keep the raw body snippet for diagnosis.
 
 		apiErr := &TelegramAPIError{
-			Method:               "getUpdates",
-			Reason:               telegramReason(resp.StatusCode, errCode, desc),
-			URL:                  safeURL,
-			StatusCode:           resp.StatusCode,
-			Status:               resp.Status,
-			ContentType:          resp.Header.Get("Content-Type"),
-			TelegramErrorCode:    errCode,
-			TelegramDescription:  desc,
-			BodySnippet:          telegramBodySnippet(body, 400),
-			TokenInfo:            tokenInfo,
-			Hint:                 "",
+			Method:              "getUpdates",
+			Reason:              telegramReason(resp.StatusCode, errCode, desc),
+			URL:                 safeURL,
+			StatusCode:          resp.StatusCode,
+			Status:              resp.Status,
+			ContentType:         resp.Header.Get("Content-Type"),
+			TelegramErrorCode:   errCode,
+			TelegramDescription: desc,
+			BodySnippet:         telegramBodySnippet(body, 400),
+			TokenInfo:           tokenInfo,
+			Hint:                "",
 		}
 		if resp.StatusCode == http.StatusUnauthorized || errCode == http.StatusUnauthorized {
 			apiErr.Hint = telegramUnauthorizedHint(token)
@@ -225,6 +226,10 @@ func processUpdate(update *UpdateStruct) {
 	if update == nil {
 		return
 	}
+	if update.Callback != nil {
+		handleMenuCallback(update.Callback)
+		return
+	}
 	for _, entity := range update.Message.Entities {
 		if entity.Type != "bot_command" {
 			continue
@@ -251,12 +256,8 @@ func processUpdate(update *UpdateStruct) {
 			sendList(update.Message.Chat.Id, "list")
 		case "start":
 			sendList(update.Message.Chat.Id, "start")
-		case DumpCommand:
-			sendDump(update.Message.Chat.Id, args, DumpCommand)
-		case DumpAvgCommand:
-			sendDump(update.Message.Chat.Id, args, DumpAvgCommand)
-		case DumpInfoCommand:
-			sendDump(update.Message.Chat.Id, args, DumpInfoCommand)
+		case DumpCommand, DumpAvgCommand, DumpInfoCommand:
+			sendDump(update.Message.Chat.Id, args, command, dumpFilter{})
 		case InfoCommand:
 			sendInfo(update.Message.Chat.Id, args, InfoCommand)
 		case SubscribeCommand:

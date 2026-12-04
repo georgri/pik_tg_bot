@@ -15,10 +15,16 @@ import (
 // Drive the actual command dispatcher and inspect its outgoing Telegram queue.
 func interceptCommands(t *testing.T) func(string) string {
 	t.Helper()
+	run := interceptCommandMessages(t)
+	return func(command string) string { return run(command).text }
+}
+
+func interceptCommandMessages(t *testing.T) func(string) telegramMessage {
+	t.Helper()
 	old := messageChannel
 	messageChannel = make(chan telegramMessage, 20)
 	t.Cleanup(func() { messageChannel = old })
-	return func(command string) string {
+	return func(command string) telegramMessage {
 		t.Helper()
 		update := &UpdateStruct{}
 		update.Message.Chat.Id = 1234567
@@ -32,10 +38,10 @@ func interceptCommands(t *testing.T) func(string) string {
 		processUpdate(update)
 		select {
 		case msg := <-messageChannel:
-			return msg.text
+			return msg
 		default:
 			t.Fatalf("no response for %q", command)
-			return ""
+			return telegramMessage{}
 		}
 	}
 }

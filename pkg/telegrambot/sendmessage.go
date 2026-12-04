@@ -25,6 +25,7 @@ type telegramMessage struct {
 	img        []byte
 	imgCaption string
 	mustPin    bool
+	menu       *projectMenu
 }
 
 var messageChannel chan telegramMessage
@@ -34,7 +35,7 @@ func init() {
 	go func(messages <-chan telegramMessage) {
 		// TODO: graceful degradation?
 		for msg := range messages {
-			err := SendMessageWithPin(msg.chatID, msg.text, msg.img, msg.imgCaption, msg.mustPin)
+			err := msg.send(util.GetBotToken())
 			if err != nil {
 				log.Printf("failed to send message to chatID %v: %v", msg.chatID, err)
 			}
@@ -67,36 +68,34 @@ func SendMessageWithImgAsync(chatID int64, text string, img []byte, imgCaption s
 }
 
 func SendMessageWithPin(chatID int64, text string, img []byte, imgCaption string, mustPin bool) error {
-	token := util.GetBotToken()
+	return telegramMessage{chatID: chatID, text: text, img: img, imgCaption: imgCaption, mustPin: mustPin}.send(util.GetBotToken())
+}
 
-	chunks := SplitTextIntoSendableChunks(text)
-
-	var messageIDToDefer int64
-	for i, msg := range chunks {
-		messageID, err := sendMessageWithToken(token, chatID, msg)
+func (m telegramMessage) send(token string) error {
+	chunks := SplitTextIntoSendableChunks(m.text)
+	var pinID int64
+	for i, chunk := range chunks {
+		id, err := sendMessageWithToken(token, m.chatID, chunk, nil)
 		if err != nil {
 			return err
 		}
-		if len(chunks) > 1 && i == 0 && mustPin {
-			messageIDToDefer = messageID
+		if m.mustPin && i == 0 && len(chunks) > 1 {
+			pinID = id
 		}
 	}
 
-	if len(img) > 0 {
-		err := sendImageWithToken(token, chatID, imgCaption, img)
-		if err != nil {
-			return err
-		}
+	var err error
+	if len(m.img) > 0 {
+		err = sendImageWithToken(token, m.chatID, m.imgCaption, m.img)
 	}
-
-	if mustPin && messageIDToDefer != 0 {
-		err := PinMessage(token, chatID, messageIDToDefer)
-		if err != nil {
-			return err
-		}
+	if pinID != 0 {
+		err = errors.Join(err, PinMessage(token, m.chatID, pinID))
 	}
-
-	return nil
+	if m.menu != nil {
+		_, menuErr := sendMessageWithToken(token, m.chatID, m.menu.text, &m.menu.keyboard)
+		err = errors.Join(err, menuErr)
+	}
+	return err
 }
 
 type PinResponse struct {
@@ -157,7 +156,7 @@ type SendResponse struct {
 	} `json:"result"`
 }
 
-func sendMessageWithToken(token string, chatID int64, text string) (int64, error) {
+func sendMessageWithToken(token string, chatID int64, text string, keyboard *inlineKeyboard) (int64, error) {
 
 	sendMessageUrl := fmt.Sprintf("https://api.telegram.org/bot%v/sendMessage", token)
 
@@ -166,6 +165,13 @@ func sendMessageWithToken(token string, chatID int64, text string) (int64, error
 		"text":                     []string{text},
 		"parse_mode":               []string{"HTML"},
 		"disable_web_page_preview": []string{"True"},
+	}
+	if keyboard != nil {
+		markup, err := json.Marshal(keyboard)
+		if err != nil {
+			return 0, err
+		}
+		values.Set("reply_markup", string(markup))
 	}
 	// A large apartment dump spans many messages. Resume at the rejected
 	// chunk when Telegram returns an explicit flood-control delay.
