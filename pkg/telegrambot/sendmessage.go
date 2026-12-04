@@ -11,15 +11,10 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 )
 
-const (
-	TestChatID = -1002057808675
-
-	messageCharLimit = 4000
-)
+const TestChatID = -1002057808675
 
 // An example of how to send message with test bot:
 // i.e. https://api.telegram.org/bot{token}/sendMessage?chat_id={chat_id}&text={text}
@@ -239,27 +234,4 @@ func sendImageWithToken(botToken string, chatID int64, caption string, imageData
 	}
 
 	return nil
-}
-
-func SplitTextIntoSendableChunks(text string) []string {
-	if len(text) == 0 {
-		return nil
-	}
-
-	lines := strings.Split(text, "\n")
-
-	res := make([]string, 0, 5)
-	var bufFrom, bufSize int
-	for i, line := range lines {
-		if bufSize+len(line) > messageCharLimit {
-			res = append(res, strings.Join(lines[bufFrom:i], "\n"))
-			bufFrom = i
-			bufSize = 0
-		}
-		bufSize += len(line) + 1
-	}
-
-	res = append(res, strings.Join(lines[bufFrom:], "\n"))
-
-	return res
 }

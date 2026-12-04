@@ -310,10 +310,14 @@ func prunePriceHistory(history PriceHistory) PriceHistory {
 // {number of Flats} новых объектов в ЖК "Второй Нагатинский" (м.Нагатинская (color #ACADAF)):
 // Корпус 1.3 #831859[url link to flat]: 32.6m, 1r, f19, 12_756_380rub,
 func (md *MessageData) String() string {
-	return md.StringWithOptions(false, false)
+	return md.formatListings(false, "new flats in")
 }
 
 func (md *MessageData) StringWithOptions(sortByAvg bool, withInfo bool) string {
+	return md.formatListings(sortByAvg, "flats in")
+}
+
+func (md *MessageData) formatListings(sortByAvg bool, heading string) string {
 
 	if sortByAvg {
 		sort.Slice(md.Flats, func(i, j int) bool {
@@ -326,7 +330,7 @@ func (md *MessageData) StringWithOptions(sortByAvg bool, withInfo bool) string {
 		})
 	}
 
-	res := md.MakeHeader()
+	res := md.listHeader(heading)
 
 	flats := make([]string, 0, len(md.Flats))
 	for _, flat := range md.Flats {
@@ -476,24 +480,16 @@ func CalcPriceMinMaxRangeSeries(flats []Flat, origFlat Flat) (PriceHistoryWithOp
 	return minSeries, maxSeries
 }
 
-// MakeHeader example:
-// // {number of Flats} новых объектов в ЖК "Второй Нагатинский" (м.Нагатинская (color #ACADAF)):
+// MakeHeader returns the heading for newly listed apartments.
 func (md *MessageData) MakeHeader() string {
+	return md.listHeader("new flats in")
+}
 
+func (md *MessageData) listHeader(heading string) string {
 	if md == nil || len(md.Flats) == 0 {
 		return ""
 	}
-
-	flat := md.Flats[0]
-	numFlats := len(md.Flats)
-	blockName := flat.BlockName
-	// metro := flat.Metro.Name // to large message
-	// metroColor := flat.Metro.Color // telegram doesn't support text color :(
-
-	res := fmt.Sprintf("%v new flats in %v:",
-		numFlats, html.EscapeString(string(blockName)))
-
-	return res
+	return fmt.Sprintf("%d %s %s", len(md.Flats), heading, html.EscapeString(string(md.Flats[0].BlockName)))
 }
 
 func (md *MessageData) GetBlockSlug() string {
@@ -584,7 +580,12 @@ func (f *Flat) StringWithOptions() string {
 	finishTypeString := GetFinishTypeString(f.FinishType)
 	if f.FinishLabel != "" {
 		finishTypeString = strings.TrimSuffix(f.FinishLabel, " отделка")
-		if finishTypeString == "отделка не указана" {
+		switch finishTypeString {
+		case "черновая":
+			finishTypeString = "черн"
+		case "чистовая":
+			finishTypeString = "чист"
+		case "отделка не указана":
 			finishTypeString = ""
 		}
 	}
@@ -592,9 +593,12 @@ func (f *Flat) StringWithOptions() string {
 		settlementQuarter = "срок не указан"
 	}
 
-	res := fmt.Sprintf("%v: <a href=\"%v\">%vr, %vm2</a>, %vR, f%v%v, %v", html.EscapeString(corp), html.EscapeString(flatURL), rooms, area, price, floor, reserve, settlementQuarter)
+	res := fmt.Sprintf("<a href=\"%v\">%vr %vm2</a> %vR f%v%v %v", html.EscapeString(flatURL), rooms, area, price, floor, reserve, settlementQuarter)
+	if corp != "" {
+		res = html.EscapeString(corp) + " " + res
+	}
 	if finishTypeString != "" {
-		res += ", " + html.EscapeString(finishTypeString)
+		res += " " + html.EscapeString(finishTypeString)
 	}
 
 	var priceInfo []string
@@ -608,13 +612,13 @@ func (f *Flat) StringWithOptions() string {
 		priceInfo = append(priceInfo, priceChange)
 	}
 
-	priceInfoStr := strings.Join(priceInfo, ", ")
+	priceInfoStr := strings.Join(priceInfo, " ")
 	if priceInfoStr == "" {
 		priceInfoStr = "info"
 	}
 
 	infoCommand := fmt.Sprintf("info_%v_%v", f.BlockSlug, f.ID)
-	res += ", " + fmt.Sprintf(`<a href="t.me/%v?start=%v">%v</a>`, util.GetBotUsername(), infoCommand, priceInfoStr)
+	res += " " + fmt.Sprintf(`<a href="t.me/%v?start=%v">%v</a>`, util.GetBotUsername(), infoCommand, priceInfoStr)
 
 	return res
 }
@@ -625,7 +629,7 @@ func (f *Flat) PercentageDropString() string {
 	}
 
 	res := f.String()
-	res += fmt.Sprintf(", price%.1f%%", f.GetPriceDropPercentage())
+	res += fmt.Sprintf(" price%.1f%%", f.GetPriceDropPercentage())
 
 	return res
 }
@@ -739,7 +743,7 @@ func (md *PriceDropMessageData) MakeHeader(prompt string) string {
 	numFlats := len(md.Flats)
 	blockName := flat.BlockName
 
-	res := fmt.Sprintf("%v %v %v:",
+	res := fmt.Sprintf("%v %v %v",
 		numFlats, prompt, html.EscapeString(string(blockName)))
 
 	return res

@@ -71,6 +71,7 @@ func TestA101CommandsAndHistory(t *testing.T) {
 	feed.Offers["10"] = offer
 	newFlat := offer
 	newFlat.ID = "20"
+	newFlat.Renovation = "чистовая отделка"
 	newFlat.URL = "https://a101.ru/kvartiry/20"
 	feed.Offers["20"] = newFlat
 	other := offer
@@ -107,7 +108,7 @@ func TestA101CommandsAndHistory(t *testing.T) {
 	}
 	for _, cmd := range []string{"/dump_a101_111", "/start dumpavg_a101_111", "/dumpinfo a101_111"} {
 		s := command(cmd)
-		for _, want := range []string{"Альфа", "2r, 50.0m2", "f7", "Дом 1", "28Q3", "под ключ", "kvartiry/10", "info_a101_111_10"} {
+		for _, want := range []string{"Альфа", "2r 50.0m2", "f7", "Дом 1", "28Q3", "под ключ", "чист <a ", ">avg+0.0%</a>", "kvartiry/10", "info_a101_111_10"} {
 			if !strings.Contains(s, want) {
 				t.Fatalf("%s: missing %s in %s", cmd, want, s)
 			}
@@ -174,7 +175,7 @@ func TestA101DumpFromIndentedCatalog(t *testing.T) {
 	}
 	a101Published.Store(saved)
 	lines := strings.Split(command("/dump_a101_3641076"), "\n")
-	if len(lines) != 2 || !strings.HasPrefix(lines[1], "7.1: ") || !strings.Contains(lines[1], ", f2, 27Q3, черновая, <a ") || strings.Contains(lines[1], "  ") {
+	if len(lines) != 2 || lines[0] != "1 flats in Деснаречье" || !strings.HasPrefix(lines[1], "7.1 ") || !strings.Contains(lines[1], " f2 27Q3 черн <a ") || strings.Contains(lines[1], "  ") {
 		t.Fatalf("expected one compact listing: %q", lines)
 	}
 }
