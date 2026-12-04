@@ -93,7 +93,7 @@ func newProjectMenu(chatID int64, slug, command string, filters dumpFilter, flat
 	key := menuKey(slug)
 	menu := &projectMenu{text: menuText(name, CheckSubscribed(chatID, slug))}
 	menu.keyboard.Rows = [][]menuButton{
-		{{"/list", "list"}, {"/dump", "dump|" + key}, {"/dumpavg", "dumpavg|" + key}},
+		{{"/list", "list"}, filters.button("/dump", DumpCommand, key), filters.button("/dumpavg", DumpAvgCommand, key)},
 		{{"/sub", "sub|" + key}, {"/unsub", "unsub|" + key}},
 	}
 

@@ -55,6 +55,8 @@ func handleMenuCallback(query *menuCallback) {
 		var filters dumpFilter
 		if len(args) == 4 {
 			filters = dumpFilter{rooms: args[2], finish: args[3]}
+		} else {
+			filters = query.Message.Markup.legacySortFilters(args[1])
 		}
 		sendDump(chatID, block.Slug, args[0], filters)
 	case SubscribeCommand, UnsubscribeCommand:
@@ -82,6 +84,25 @@ func handleMenuCallback(query *menuCallback) {
 			log.Printf("update project menu: %v", err)
 		}
 	}
+}
+
+// Older sort buttons stored only the project key. In those keyboards the
+// finish buttons carry the current rooms and the room buttons carry the
+// current finish. Those groups follow the two command rows, in that order.
+func (k *inlineKeyboard) legacySortFilters(key string) dumpFilter {
+	if k == nil || len(k.Rows) < 4 {
+		return dumpFilter{}
+	}
+	finishes, rooms := k.Rows[2], k.Rows[len(k.Rows)-1]
+	if len(finishes) == 0 || len(rooms) == 0 {
+		return dumpFilter{}
+	}
+	finishButton := strings.Split(finishes[0].Data, "|")
+	roomButton := strings.Split(rooms[0].Data, "|")
+	if len(finishButton) != 4 || len(roomButton) != 4 || finishButton[1] != key || roomButton[1] != key {
+		return dumpFilter{}
+	}
+	return dumpFilter{rooms: finishButton[2], finish: roomButton[3]}
 }
 
 func postMenuAction(token, method string, values url.Values) error {

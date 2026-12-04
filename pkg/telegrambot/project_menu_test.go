@@ -81,6 +81,7 @@ func TestProjectMenuCommandsAndFilters(t *testing.T) {
 		{ID: 2, Rooms: 2, Price: 2000000, AveragePrice: 400000, FinishLabel: "черновая отделка"},
 		{ID: 3, Rooms: 1, Price: 3000000, AveragePrice: 300000, FinishLabel: "чистовая отделка"},
 		{ID: 4, Rooms: 3, Price: 4000000, AveragePrice: 400000, FinishLabel: "под ключ"},
+		{ID: 5, Rooms: 2, Price: 1500000, AveragePrice: 100000, FinishLabel: "черновая отделка"},
 	}
 	for i := range flats {
 		f := &flats[i]
@@ -149,7 +150,7 @@ func TestProjectMenuCommandsAndFilters(t *testing.T) {
 		t.Fatal("finish filter or dumpavg sorting failed")
 	}
 	double := click(rough, "2-комн.")
-	if strings.Count(double.text, "?start=info_") != 1 || !strings.Contains(double.text, "info_"+slug+"_2") {
+	if strings.Count(double.text, "?start=info_") != 2 || !strings.Contains(double.text, "info_"+slug+"_2") || !strings.Contains(double.text, "info_"+slug+"_5") {
 		t.Fatal("combined filters failed")
 	}
 	if empty := click(double, "чистовая"); !strings.Contains(empty.text, "квартир нет") || empty.menu == nil {
@@ -158,12 +159,26 @@ func TestProjectMenuCommandsAndFilters(t *testing.T) {
 	if cleared := click(double, "✓ 2-комн."); cleared.text != rough.text {
 		t.Fatal("clearing rooms also cleared finish")
 	}
-	if unfiltered := click(double, "/dump"); strings.Count(unfiltered.text, "?start=info_") != 3 {
-		t.Fatal("full dump missing")
+	checkSwitch := func(source telegramMessage) {
+		t.Helper()
+		byPrice := click(source, "/dump")
+		lines := strings.Split(byPrice.text, "\n")
+		if len(lines) != 3 || !strings.Contains(lines[1], "info_"+slug+"_5") || !strings.Contains(lines[2], "info_"+slug+"_2") {
+			t.Fatal("switch to price sorting changed the selection or order")
+		}
+		byAvg := click(byPrice, "/dumpavg")
+		if byAvg.text != double.text || byAvg.text == byPrice.text {
+			t.Fatal("switch back to avg did not restore the filtered order")
+		}
+		findButton(t, byAvg.menu, "✓ 2-комн.")
+		findButton(t, byAvg.menu, "✓ черновая")
 	}
-	if restored := click(double, "/dumpavg"); restored.text != all.text {
-		t.Fatal("full dumpavg missing")
-	}
+	checkSwitch(double)
+	// Replay a filtered keyboard that Telegram delivered before sort buttons
+	// included the filter values in their own callback data.
+	double.menu.keyboard.Rows[0][1].Data = "dump|" + menuKey(slug)
+	double.menu.keyboard.Rows[0][2].Data = "dumpavg|" + menuKey(slug)
+	checkSwitch(double)
 	if click(all, "/list").menu != nil {
 		t.Fatal("menu on list button")
 	}
