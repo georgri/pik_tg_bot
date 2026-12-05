@@ -19,6 +19,7 @@ png = "0.17"
 font8x8 = "0.3"
 flate2 = "1"
 tar = "0.4"
+rust_xlsxwriter = { version = "0.90", default-features = false, features = ["constant_memory"] }
 
 [profile.release]
 strip = true

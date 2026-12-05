@@ -140,7 +140,32 @@ fn stored_catalog_menu_sort_and_subscription_roundtrip() {
             assert!(d.ends_with(&format!("|1|{}", f.finish)));
             assert!(d.len() <= 64);
         }
+        let export = &m["inline_keyboard"][1][2];
+        assert_eq!(export["text"], "Скачать Excel");
+        let action = if cmd == "dumpavg" { "xlsxavg" } else { "xlsx" };
+        assert_eq!(
+            export["callback_data"],
+            format!("{action}|{}|1|{}", view::key(k), f.finish)
+        );
+        let file = telegram::command(&s, 123, action, k, "", f.clone())
+            .unwrap()
+            .document
+            .unwrap();
+        assert_eq!(file.caption, "Дом\nКвартир в выгрузке — 2");
+        assert!(file.name.ends_with(".xlsx"));
+        assert!(std::fs::read(file.file.path())
+            .unwrap()
+            .starts_with(b"PK\x03\x04"));
     }
+    let empty = Filter {
+        rooms: "5".into(),
+        ..Default::default()
+    };
+    let doc = telegram::command(&s, 123, "xlsx", k, "", empty)
+        .unwrap()
+        .document
+        .unwrap();
+    assert_eq!(doc.caption, "Дом\nКвартир в выгрузке — 0");
     assert!(s.subscribe(123, k, true).unwrap());
     check_picker(true);
     assert!(!s.subscribe(123, k, true).unwrap());

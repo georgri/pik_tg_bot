@@ -1,5 +1,6 @@
 mod a101;
 mod chart;
+mod excel;
 mod inventory;
 mod maintenance;
 mod model;
@@ -73,15 +74,27 @@ fn main() -> Result<()> {
         ensure!(
             matches!(
                 c,
-                "list" | "start" | "project" | "dump" | "dumpavg" | "dumpinfo" | "info" | "hello"
+                "list"
+                    | "start"
+                    | "project"
+                    | "dump"
+                    | "dumpavg"
+                    | "dumpinfo"
+                    | "info"
+                    | "hello"
+                    | "xlsx"
+                    | "xlsxavg"
             ),
             "unsupported preview"
         );
         let r = telegram::command(&store, 0, c, a, "", view::Filter::default())?;
-        println!(
-            "{}",
-            json!({"chunks":telegram::split(&r.text),"menu":r.menu,"photo_bytes":r.photo.len(),"pin":r.pin})
-        );
+        let mut preview = json!({"chunks":telegram::split(&r.text),"menu":r.menu,"photo_bytes":r.photo.len(),"pin":r.pin});
+        if let Some(doc) = r.document {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            preview["document"] = json!({"name":doc.name, "caption":doc.caption,
+                "base64":STANDARD.encode(fs::read(doc.file.path())?)});
+        }
+        println!("{preview}");
         return Ok(());
     }
     if mode == "--check-source" {

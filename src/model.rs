@@ -112,6 +112,13 @@ pub struct Sub {
 }
 
 impl Flat {
+    pub fn listing(&self) -> std::borrow::Cow<'_, str> {
+        if self.listing_url.is_empty() {
+            format!("https://www.pik.ru/flat/{}", self.id).into()
+        } else {
+            self.listing_url.as_str().into()
+        }
+    }
     pub fn finish(&self) -> &str {
         if !self.finish_label.is_empty() {
             return self

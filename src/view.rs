@@ -38,7 +38,7 @@ fn price(p: i64) -> String {
     }
     out
 }
-fn settlement_quarter(f: &Flat) -> String {
+pub(crate) fn settlement_quarter(f: &Flat) -> String {
     use chrono::{DateTime, Datelike, NaiveDate};
     let raw = f.settlement_date.trim();
     let date = NaiveDate::parse_from_str(raw, "%Y-%m-%d")
@@ -63,15 +63,7 @@ pub fn row(f: &Flat, env: &str, now: i64) -> String {
     if !corp.trim().is_empty() {
         parts.push(esc(&clean(corp)))
     }
-    let default = format!("https://www.pik.ru/flat/{}", f.id);
-    parts.push(link(
-        if f.listing_url.is_empty() {
-            &default
-        } else {
-            &f.listing_url
-        },
-        &format!("{}r {:.1}m2", f.rooms, f.area),
-    ));
+    parts.push(link(&f.listing(), &format!("{}r {:.1}m2", f.rooms, f.area)));
     parts.push(format!(
         "{}R f{}{}",
         price(f.price),
@@ -206,6 +198,7 @@ pub struct Reply {
     pub text: String,
     pub menu: Option<(String, Value)>,
     pub photo: Vec<u8>,
+    pub document: Option<crate::excel::Document>,
     pub pin: bool,
 }
 pub fn menu_text(name: &str, sub: bool) -> String {
@@ -232,6 +225,14 @@ fn menu(block: &Block, sub: bool, cmd: &str, filter: &Filter, listed: &[&Flat]) 
         vec![
             button("/sub", format!("sub|{k}")),
             button("/unsub", format!("unsub|{k}")),
+            button(
+                "Скачать Excel",
+                data(
+                    if cmd == "dumpavg" { "xlsxavg" } else { "xlsx" },
+                    &filter.rooms,
+                    &filter.finish,
+                ),
+            ),
         ],
     ];
     let finishes: BTreeSet<_> = listed.iter().map(|f| f.finish()).collect();
@@ -299,17 +300,19 @@ pub fn project(
         .iter()
         .any(|s| s.chat_id == chat && s.block_slug == k);
     let mut reply = Reply {
-        menu: Some(menu(
-            b,
-            subscribed,
-            if matches!(cmd, "project" | "info") {
-                "dump"
-            } else {
-                cmd
-            },
-            &filter,
-            &listed,
-        )),
+        menu: (!matches!(cmd, "xlsx" | "xlsxavg")).then(|| {
+            menu(
+                b,
+                subscribed,
+                if matches!(cmd, "project" | "info") {
+                    "dump"
+                } else {
+                    cmd
+                },
+                &filter,
+                &listed,
+            )
+        }),
         ..Reply::default()
     };
     if cmd == "project" {
@@ -338,7 +341,7 @@ pub fn project(
         return Ok(reply);
     }
     let mut selected: Vec<_> = listed.into_iter().filter(|f| filter.matches(f)).collect();
-    if cmd == "dumpavg" {
+    if matches!(cmd, "dumpavg" | "xlsxavg") {
         selected.sort_by(|a, b| {
             a.deviation()
                 .total_cmp(&b.deviation())
@@ -346,6 +349,12 @@ pub fn project(
         })
     } else {
         selected.sort_by_key(|f| (f.price, f.id))
+    }
+    if matches!(cmd, "xlsx" | "xlsxavg") {
+        return Ok(Reply {
+            document: Some(crate::excel::export(k, &b.name, &selected)?),
+            ..Reply::default()
+        });
     }
     reply.text = if selected.is_empty() {
         if filter != Filter::default() {

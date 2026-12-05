@@ -129,6 +129,16 @@ impl Wire {
                 || Ok(multipart::Part::bytes(r.photo.clone()).mime_str("image/png")?),
             )?;
         }
+        if let Some(doc) = r.document {
+            self.upload(
+                chat,
+                "sendDocument",
+                "document",
+                &doc.name,
+                &doc.caption,
+                || Ok(multipart::Part::file(doc.file.path())?.mime_str(crate::excel::MIME)?),
+            )?;
+        }
         if let Some(id) = pin {
             if let Err(e) = self.api(
                 "pinChatMessage",
@@ -326,7 +336,7 @@ pub fn command(
         return text(view::list(s, chat, cmd)?);
     };
     match cmd {
-        "project" | "dump" | "dumpavg" | "dumpinfo" | "info" => {
+        "project" | "dump" | "dumpavg" | "dumpinfo" | "info" | "xlsx" | "xlsxavg" => {
             view::project(s, chat, &k, &b, cmd, filter, id)
         }
         "sub" | "unsub" => {
