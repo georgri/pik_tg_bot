@@ -86,7 +86,7 @@ impl Wire {
         name: &str,
         caption: &str,
         contents: impl Fn() -> Result<multipart::Part>,
-    ) -> Result<()> {
+    ) -> Result<Value> {
         loop {
             let f = multipart::Form::new()
                 .text("chat_id", chat.to_string())
@@ -106,7 +106,7 @@ impl Wire {
                 continue;
             }
             ensure!(r["ok"] == true, "Telegram {method}: {}", r["description"]);
-            return Ok(());
+            return Ok(r["result"].clone());
         }
     }
     fn send_reply(&self, chat: i64, r: Reply) -> Result<()> {
@@ -127,7 +127,7 @@ impl Wire {
                 "prices.png",
                 "Prices for similar apartments (two-week window)",
                 || Ok(multipart::Part::bytes(r.photo.clone()).mime_str("image/png")?),
-            )?
+            )?;
         }
         if let Some(id) = pin {
             if let Err(e) = self.api(
@@ -175,6 +175,14 @@ impl Telegram {
             let data = cb["data"].as_str().unwrap_or("");
             if data == "list" {
                 return self.reply(chat, command(s, chat, "list", "", "", Filter::default())?);
+            }
+            if let Some(page) = data.strip_prefix("list|").and_then(|v| v.parse().ok()) {
+                if let Some((text, markup)) = view::picker(s, chat, page)?.menu {
+                    if m["reply_markup"] != markup {
+                        self.api("editMessageText",&json!({"chat_id":chat,"message_id":m["message_id"],"text":text,"parse_mode":"HTML","reply_markup":markup}))?;
+                    }
+                }
+                return Ok(());
             }
             let a: Vec<_> = data.split('|').collect();
             if !matches!(a.len(), 2 | 4) {
@@ -234,7 +242,16 @@ impl Telegram {
         let (cmd, arg) = cmd.split_once('_').unwrap_or((cmd, args.trim()));
         if !matches!(
             cmd,
-            "hello" | "start" | "list" | "dump" | "dumpavg" | "dumpinfo" | "info" | "sub" | "unsub"
+            "hello"
+                | "start"
+                | "list"
+                | "project"
+                | "dump"
+                | "dumpavg"
+                | "dumpinfo"
+                | "info"
+                | "sub"
+                | "unsub"
         ) {
             return Ok(());
         }
@@ -293,7 +310,7 @@ pub fn command(
         return text(format!("Hello, {}!", view::esc(name)));
     }
     if matches!(cmd, "start" | "list") {
-        return text(view::list(s, chat, cmd)?);
+        return view::picker(s, chat, 0);
     }
     let (raw, id) = if cmd == "info" {
         let (k, id) = args.rsplit_once('_').unwrap_or(("", args));
@@ -309,7 +326,9 @@ pub fn command(
         return text(view::list(s, chat, cmd)?);
     };
     match cmd {
-        "dump" | "dumpavg" | "dumpinfo" | "info" => view::project(s, chat, &k, &b, cmd, filter, id),
+        "project" | "dump" | "dumpavg" | "dumpinfo" | "info" => {
+            view::project(s, chat, &k, &b, cmd, filter, id)
+        }
         "sub" | "unsub" => {
             let yes = cmd == "sub";
             let changed = s.subscribe(chat, &k, yes)?;

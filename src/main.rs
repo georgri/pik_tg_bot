@@ -73,7 +73,7 @@ fn main() -> Result<()> {
         ensure!(
             matches!(
                 c,
-                "list" | "start" | "dump" | "dumpavg" | "dumpinfo" | "info" | "hello"
+                "list" | "start" | "project" | "dump" | "dumpavg" | "dumpinfo" | "info" | "hello"
             ),
             "unsupported preview"
         );

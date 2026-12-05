@@ -352,6 +352,10 @@ fn decode(row: (String, String, String)) -> Result<Flat> {
     Ok(f)
 }
 impl Inventory {
+    pub fn menu_options(&self, k: &str, now: i64) -> Result<Vec<Flat>> {
+        let reader = self.reader.lock().unwrap();
+        menu_options(&reader, k, now)
+    }
     pub fn listed(&self, k: &str, now: i64) -> Result<Vec<Flat>> {
         let mut c = self.reader.lock().unwrap();
         let tx = c.transaction()?;
@@ -421,22 +425,23 @@ impl Inventory {
                 });
             }
         }
-        let menu = {
-            let mut q = tx.prepare_cached(
-                "SELECT DISTINCT f.rooms, f.finish, f.label FROM seen s JOIN flats f USING(project,id)
-                 WHERE s.project=? AND s.ts>?",
-            )?;
-            let rows = q.query_map((k, now - 3600), |r| {
-                Ok(Flat {
-                    rooms: r.get(0)?,
-                    finish_type: r.get(1)?,
-                    finish_label: r.get(2)?,
-                    ..Flat::default()
-                })
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
+        let menu = menu_options(&tx, k, now)?;
         tx.commit()?;
         Ok(Some((base, peers, menu)))
     }
+}
+fn menu_options(conn: &rusqlite::Connection, k: &str, now: i64) -> Result<Vec<Flat>> {
+    let mut q = conn.prepare_cached(
+        "SELECT DISTINCT f.rooms, f.finish, f.label FROM seen s JOIN flats f USING(project,id)
+                 WHERE s.project=? AND s.ts>?",
+    )?;
+    let rows = q.query_map((k, now - 3600), |r| {
+        Ok(Flat {
+            rooms: r.get(0)?,
+            finish_type: r.get(1)?,
+            finish_label: r.get(2)?,
+            ..Flat::default()
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }

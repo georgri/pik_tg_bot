@@ -100,6 +100,30 @@ fn stored_catalog_menu_sort_and_subscription_roundtrip() {
     };
     store::write(&tmp.path().join("a101_catalog_prod.json"), &c).unwrap();
     let s = Store::open(tmp.path().into(), "prod".into()).unwrap();
+    let check_picker = |subscribed: bool| {
+        let reply = view::picker(&s, 123, usize::MAX).unwrap();
+        let (_, keyboard) = reply.menu.unwrap();
+        let button = &keyboard["inline_keyboard"][0][0];
+        assert_eq!(
+            button["text"],
+            if subscribed {
+                "✅ Дом"
+            } else {
+                "▫️ Дом"
+            }
+        );
+        assert_eq!(button["callback_data"], format!("project|{}", view::key(k)));
+        let reply = telegram::command(&s, 123, "project", k, "", Filter::default()).unwrap();
+        assert!(reply.text.is_empty());
+        let (hint, keyboard) = reply.menu.unwrap();
+        assert_eq!(hint, view::menu_text("Дом", subscribed));
+        assert_eq!(keyboard["inline_keyboard"][0][0]["callback_data"], "list");
+        assert!(keyboard["inline_keyboard"][2][0]["callback_data"]
+            .as_str()
+            .unwrap()
+            .starts_with("dump|"));
+    };
+    check_picker(false);
     let f = Filter {
         rooms: "1".into(),
         finish: view::key("черновая"),
@@ -118,6 +142,7 @@ fn stored_catalog_menu_sort_and_subscription_roundtrip() {
         }
     }
     assert!(s.subscribe(123, k, true).unwrap());
+    check_picker(true);
     assert!(!s.subscribe(123, k, true).unwrap());
     drop(s);
     let s = Store::open(tmp.path().into(), "prod".into()).unwrap();

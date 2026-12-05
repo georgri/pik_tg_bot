@@ -133,26 +133,62 @@ pub fn list(store: &Store, chat: i64, command: &str) -> Result<String> {
         }
         out.push(["ПИК", "\nА101"][i].into());
         for (k, b) in blocks {
-            let c = if command.starts_with("dump") {
-                command
-            } else if subs.contains(k) {
-                "unsub"
-            } else {
-                "sub"
+            let target = match command {
+                "dump" | "dumpavg" | "dumpinfo" | "sub" | "unsub" => command,
+                _ => "project",
             };
-            let name = if i == 0 {
-                link(&format!("https://www.pik.ru/{}", b.slug), &b.name)
-            } else {
-                action(&store.env, &format!("dump_{k}"), &b.name)
-            };
-            out.push(format!(
-                "{}{name} {}",
-                if c == "unsub" { "✅" } else { "" },
-                action(&store.env, &format!("{c}_{k}"), c)
-            ))
+            let name = action(&store.env, &format!("{target}_{k}"), &b.name);
+            let status = if subs.contains(k) { "✅" } else { "▫️" };
+            out.push(format!("{status} {name}"))
         }
     }
     Ok(out.join("\n"))
+}
+pub fn picker(store: &Store, chat: i64, page: usize) -> Result<Reply> {
+    let groups = store.blocks()?;
+    let pages: Vec<_> = ["ПИК", "А101"]
+        .into_iter()
+        .zip(&groups)
+        .flat_map(|(name, group)| group.chunks(20).map(move |entries| (name, entries)))
+        .collect();
+    if pages.is_empty() {
+        return Ok(Reply {
+            text: "Список ЖК пока пуст.".into(),
+            ..Reply::default()
+        });
+    }
+    let page = page.min(pages.len() - 1);
+    let (developer, entries) = pages[page];
+    let subs: HashSet<_> = store
+        .subscriptions()
+        .into_iter()
+        .filter(|s| s.chat_id == chat)
+        .map(|s| s.block_slug)
+        .collect();
+    let mut rows = Vec::new();
+    for (slug, block) in entries {
+        let status = if subs.contains(slug) { "✅" } else { "▫️" };
+        rows.push(vec![json!({"text":format!("{status} {}", block.name),"callback_data":format!("project|{}", key(slug))})]);
+    }
+    let mut nav = vec![];
+    if page > 0 {
+        nav.push(json!({"text":"‹ Назад","callback_data":format!("list|{}", page - 1)}));
+    }
+    if page + 1 < pages.len() {
+        nav.push(json!({"text":"Дальше ›","callback_data":format!("list|{}", page + 1)}));
+    }
+    if !nav.is_empty() {
+        rows.push(nav);
+    }
+    let text = format!(
+        "<b>Выберите ЖК · {developer}</b>  {}/{}\n✅ Вы подписаны   ▫️ Без подписки",
+        page + 1,
+        pages.len()
+    );
+    Ok(Reply {
+        menu: Some((text, json!({"inline_keyboard":rows}))),
+        ..Reply::default()
+    })
 }
 #[derive(Default, Clone, PartialEq)]
 pub struct Filter {
@@ -189,7 +225,7 @@ fn menu(block: &Block, sub: bool, cmd: &str, filter: &Filter, listed: &[&Flat]) 
     let data = |c: &str, r: &str, f: &str| format!("{c}|{k}|{r}|{f}");
     let mut rows = vec![
         vec![
-            button("/list", "list".into()),
+            button("К списку ЖК", "list".into()),
             button("/dump", data("dump", &filter.rooms, &filter.finish)),
             button("/dumpavg", data("dumpavg", &filter.rooms, &filter.finish)),
         ],
@@ -252,6 +288,8 @@ pub fn project(
         };
         detail = Some((base, peers));
         options
+    } else if cmd == "project" {
+        store.inventory.menu_options(k, now)?
     } else {
         store.inventory.listed(k, now)?
     };
@@ -264,12 +302,19 @@ pub fn project(
         menu: Some(menu(
             b,
             subscribed,
-            if cmd == "info" { "dump" } else { cmd },
+            if matches!(cmd, "project" | "info") {
+                "dump"
+            } else {
+                cmd
+            },
             &filter,
             &listed,
         )),
         ..Reply::default()
     };
+    if cmd == "project" {
+        return Ok(reply);
+    }
     if let Some((base, peers)) = detail {
         let f = &base;
         let mut lines = vec![

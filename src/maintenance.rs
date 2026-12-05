@@ -44,7 +44,7 @@ fn cleanup(dir: &Path, prefix: &str, suffix: &str) -> Result<()> {
     }
     Ok(())
 }
-fn upload(tg: &Telegram, p: &Path, chat: i64) -> Result<()> {
+fn upload(tg: &Telegram, p: &Path, chat: i64) -> Result<serde_json::Value> {
     tg.upload(
         chat,
         "sendDocument",
@@ -94,7 +94,18 @@ pub fn backup(tg: &Telegram, store: &Store, chat: i64) -> Result<()> {
     }
     tmp.persist(&target)?;
     cleanup(dir, "data-", ".tar.gz")?;
-    upload(tg, &target, chat)
+    let receipt = upload(tg, &target, chat)?;
+    let bytes = target.metadata()?.len();
+    anyhow::ensure!(
+        receipt["chat"]["id"].as_i64() == Some(chat)
+            && receipt["document"]["file_size"].as_u64() == Some(bytes),
+        "backup receipt does not match the archive"
+    );
+    log(&format!(
+        "Telegram backup delivered: {} bytes, message {}",
+        bytes, receipt["message_id"]
+    ));
+    Ok(())
 }
 pub fn rotate(tg: &Telegram, chat: i64) -> Result<()> {
     let dir = Path::new("logs");
@@ -126,5 +137,5 @@ pub fn rotate(tg: &Telegram, chat: i64) -> Result<()> {
     tmp.persist(&target)?;
     fs::remove_file(src)?;
     cleanup(dir, "bot-", ".log.gz")?;
-    upload(tg, &target, chat)
+    upload(tg, &target, chat).map(|_| ())
 }
