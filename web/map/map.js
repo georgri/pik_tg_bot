@@ -37,7 +37,7 @@ async function start() {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
   }).addTo(map);
-  const clusters = L.markerClusterGroup({maxClusterRadius:38,showCoverageOnHover:false,
+  const clusters = L.markerClusterGroup({animate:false,maxClusterRadius:38,showCoverageOnHover:false,
     iconCreateFunction: group => L.divIcon({className:'cluster',html:String(group.getChildCount()),iconSize:[36,36]})
   }).addTo(map);
   async function load(file) {
@@ -64,7 +64,7 @@ async function start() {
     const mobile = window.innerWidth < 680;
     const pad = mobile ? [20,Math.min(panel.bottom+10,innerHeight/2)] : [panel.right+12,30];
     map.fitBounds(L.latLngBounds(items.map(m=>m.getLatLng())),{
-      paddingTopLeft:pad,paddingBottomRight:[30,36],maxZoom:15});
+      paddingTopLeft:pad,paddingBottomRight:[30,36],maxZoom:15,animate:false});
   }
   function render(fitMatches) {
     map.closePopup();
@@ -81,8 +81,8 @@ async function start() {
         item.append(element('small',p.developer+(marker?'':' · без координат')));
         if (marker) item.onclick = () => {
           list.hidden = true; searchBox.blur();
-          map.setView(marker.getLatLng(),16,{animate:false});
-          clusters.zoomToShowLayer(marker,()=>marker.openPopup());
+          map.stop().setView(marker.getLatLng(),16,{animate:false});
+          marker.getPopup().setLatLng(marker.getLatLng()).openOn(map);
         };
         const li = document.createElement('li'); li.append(item); list.append(li);
       }
