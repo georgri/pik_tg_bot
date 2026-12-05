@@ -3,12 +3,14 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ЖК на карте</title>
 <link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="vendor/markercluster.css"><link rel="stylesheet" href="map.css">
+<script defer src="https://telegram.org/js/telegram-web-app.js"></script>
 <script defer src="vendor/leaflet.js"></script><script defer src="vendor/markercluster.js"></script><script defer src="map.js"></script>
 </head><body>
 <main><div id="map" aria-label="Карта жилых комплексов"></div>
 <section class="panel" aria-label="Выбор ЖК">
 <h1>ЖК на карте</h1>
 <input id="search" type="search" aria-label="Найти ЖК" placeholder="Название ЖК или застройщик" autocomplete="off">
+<label class="availability"><input id="available" type="checkbox" checked> Есть квартиры в продаже</label>
 <div class="tools"><span id="status" role="status">Загружаем ЖК…</span><button id="all" type="button">Показать все</button></div>
 <ul id="results" aria-label="Результаты поиска" hidden></ul>
 </section></main>

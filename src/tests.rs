@@ -588,3 +588,30 @@ fn search_links_to_projects_across_developers_and_preserves_filters() -> Result<
     assert!(buttons["inline_keyboard"].to_string().contains("find|0"));
     Ok(())
 }
+
+#[test]
+fn map_opens_inside_private_chats_and_links_from_groups() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::open(dir.path().into(), "dev".into())?;
+    for (chat, field) in [(42, "web_app"), (-42, "url")] {
+        for cmd in ["list", "map"] {
+            let (_, keyboard) = telegram::command(&store, chat, cmd, "", "", Filter::default())?
+                .menu
+                .unwrap();
+            let button = keyboard["inline_keyboard"][0]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|b| b["text"] == "📍 На карте")
+                .unwrap();
+            let url = if chat > 0 {
+                &button[field]["url"]
+            } else {
+                &button[field]
+            };
+            assert_eq!(url, &view::map_url("dev"));
+            assert!(button[if chat > 0 { "url" } else { "web_app" }].is_null());
+        }
+    }
+    Ok(())
+}

@@ -51,3 +51,17 @@ On ams3 serve `web/map/` at `https://185.157.214.216/pik-map/` and install the
 the timer. The builder reads public project names and verified developer coordinates
 and atomically replaces `projects.json`. Projects without a verified location
 can be selected by name. Leaflet and its clustering plugin are served locally.
+
+Private-chat map buttons launch a Telegram Mini App. Group buttons use the same
+HTTPS map in a browser. To add /list to the Telegram command menu during deployment,
+run `python3 deploy/sync-telegram-menu.py --token-file bot.token`.
+
+For projects missing from developer feeds, the map builder reads
+`assets/project-locations.csv`. Each row includes a source for the coordinates.
+An area-level location is labelled as approximate in the popup.
+
+Install `pik-map-availability.service` and `pik-map-availability.timer` alongside
+the map units. Run the service before publishing the web page, then enable the
+timer. It writes `availability.json` every minute from the inventory using the
+same availability window as /dump. New map sessions initially show only projects
+with listings. Clearing the checkbox includes projects with no current listings.

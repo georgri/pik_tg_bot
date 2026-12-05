@@ -1,6 +1,7 @@
 """Build the public project map from the bot's catalog and developer coordinates."""
 import argparse
 import concurrent.futures
+import csv
 import gzip
 import hashlib
 import json
@@ -132,7 +133,7 @@ def main():
             pik_ids[k]=b['id']
             catalog[k]=('pik',b['name'])
     prior = json.loads(args.output.read_text())['projects'] if args.output.exists() else []
-    points={p['key']:p for p in prior if p['key'] in catalog and 'lat' in p}
+    points={p['key']:p for p in prior if p['key'] in catalog and 'lat' in p and 'locationKind' not in p}
     def add(key,lat,lon,url):
         if key not in catalog or lat is None or lon is None:return
         lat,lon=float(lat),float(lon)
@@ -179,11 +180,20 @@ def main():
                     if row[0] == k: add(*row)
             except Exception as e:
                 logging.warning('%s: %s',url,e)
+    with (ROOT / 'assets/project-locations.csv').open(encoding='utf-8', newline='') as source:
+        for row in csv.DictReader(source):
+            key = row['project']
+            if key in catalog and key not in points:
+                add(key, row['lat'], row['lon'], row['source'])
+                points[key]['locationKind'] = row['precision']
+                if row['landmark']:
+                    points[key]['landmark'] = row['landmark']
     if not points:raise RuntimeError('No verified project coordinates')
     projects=[]
     for k,(source,name) in sorted(catalog.items()):
         p={'key':k,'name':name,'developer':DEVS[source]}
-        if k in points:p.update({a:points[k][a] for a in ('lat','lon','source')})
+        if k in points:
+            p.update({a:points[k][a] for a in ('lat','lon','source','locationKind','landmark') if a in points[k]})
         projects.append(p)
     with tempfile.NamedTemporaryFile('w',dir=args.output.parent,delete=False) as out:
         json.dump({'projects':projects},out,ensure_ascii=False,separators=(',',':'))

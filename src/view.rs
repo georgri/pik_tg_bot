@@ -188,10 +188,19 @@ fn project_button(slug: &str, b: &Block, developer: Option<&str>, subs: &HashSet
 pub fn map_url(env: &str) -> String {
     format!("https://185.157.214.216/pik-map/?bot={}", bot(env))
 }
-fn discovery_buttons(env: &str) -> Vec<Value> {
+pub fn map_button(env: &str, chat: i64) -> Value {
+    // Telegram permits inline web_app buttons only in private chats.
+    let url = map_url(env);
+    if chat > 0 {
+        json!({"text":"📍 На карте","web_app":{"url":url}})
+    } else {
+        json!({"text":"📍 На карте","url":url})
+    }
+}
+fn discovery_buttons(env: &str, chat: i64) -> Vec<Value> {
     vec![
         json!({"text":"🔎 Найти ЖК","callback_data":"search"}),
-        json!({"text":"📍 На карте","url":map_url(env)}),
+        map_button(env, chat),
     ]
 }
 fn words(text: &str) -> String {
@@ -289,7 +298,7 @@ pub fn picker(store: &Store, chat: i64, page: usize) -> Result<Reply> {
     let page = page.min(pages.len() - 1);
     let (developer, entries) = pages[page];
     let subs = subscribed_projects(store, chat);
-    let mut rows = vec![discovery_buttons(&store.env)];
+    let mut rows = vec![discovery_buttons(&store.env, chat)];
     for (slug, block) in entries {
         rows.push(vec![project_button(slug, block, None, &subs)]);
     }

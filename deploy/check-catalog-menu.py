@@ -105,7 +105,7 @@ def scenario(data):
         title, _ = menu((yield next_page))
         assert 'Страница 2' in title
         _, m = menu((yield message('/map')))
-        assert m['inline_keyboard'][0][0]['url'].startswith('https://')
+        assert m['inline_keyboard'][0][0]['web_app']['url'].startswith('https://')
     for source, project in projects:
         if source not in names:
             continue

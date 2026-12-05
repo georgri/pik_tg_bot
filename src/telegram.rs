@@ -370,7 +370,7 @@ pub fn command(
         return Ok(Reply {
             menu: Some((
                 "Карта жилых комплексов".into(),
-                json!({"inline_keyboard":[[{"text":"📍 На карте","url":view::map_url(&s.env)}]]}),
+                json!({"inline_keyboard":[[view::map_button(&s.env, chat)]]}),
             )),
             ..Default::default()
         });
