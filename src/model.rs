@@ -33,7 +33,9 @@ pub struct Flat {
     pub id: i64,
     pub area: f64,
     pub price: i64,
+    #[serde(deserialize_with = "nullable")]
     pub floor: i32,
+    #[serde(deserialize_with = "nullable")]
     pub rooms: i32,
     pub status: String,
     #[serde(deserialize_with = "nullable")]
@@ -44,10 +46,13 @@ pub struct Flat {
     pub bulk_name: String,
     pub listing_url: String,
     pub finish_label: String,
+    #[serde(deserialize_with = "nullable")]
     pub finish_type: i32,
     #[serde(deserialize_with = "nullable")]
     pub settlement_date: String,
+    #[serde(deserialize_with = "nullable")]
     pub average_price: i64,
+    #[serde(deserialize_with = "nullable")]
     pub old_price: i64,
     pub created: String,
     pub updated: String,
@@ -57,6 +62,7 @@ pub struct Flat {
     pub metro: Metro,
     #[serde(deserialize_with = "nullable")]
     pub plan_url: String,
+    #[serde(deserialize_with = "nullable")]
     pub max_floor: i32,
 }
 #[derive(Clone, Default, Deserialize, Serialize)]

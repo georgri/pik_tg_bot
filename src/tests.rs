@@ -131,3 +131,11 @@ fn stored_catalog_menu_sort_and_subscription_roundtrip() {
     assert!(info.menu.is_some());
     assert!(info.photo.starts_with(b"\x89PNG"));
 }
+
+#[test]
+fn pik_optional_prices_can_be_null() {
+    let f:Flat=serde_json::from_value(serde_json::json!({"id":976679,"price":13800000,"oldPrice":null,"settlementDate":null,"blockSlug":"volp"})).unwrap();
+    assert_eq!(f.old_price, 0);
+    assert_eq!(f.price, 13800000);
+    assert_eq!(f.block_slug, "volp");
+}

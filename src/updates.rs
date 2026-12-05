@@ -398,7 +398,7 @@ pub fn fetch_pik(http: &Client, k: &str, b: &Block) -> Result<(Vec<Flat>, usize)
             ("type", "1,2"),
         ];
         let mut valid = None;
-        for _ in 0..3 {
+        for attempt in 0..50 {
             let response = pik_request(http, &url)
                 .query(&query)
                 .send()?
@@ -415,6 +415,9 @@ pub fn fetch_pik(http: &Client, k: &str, b: &Block) -> Result<(Vec<Flat>, usize)
             {
                 valid = Some(result.data);
                 break;
+            }
+            if attempt < 49 {
+                thread::sleep(Duration::from_millis(20));
             }
         }
         let batch = valid.context("project does not match response")?;
