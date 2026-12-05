@@ -152,3 +152,20 @@ fn archived_samolet_source_is_not_loaded_or_listed() {
     assert!(!view::list(&store, 0, "list").contains("Самолёт"));
     assert!(!view::list(&store, 0, "dump").contains("Самолёт"));
 }
+
+#[test]
+fn dump_without_a_project_opens_picker_with_legacy_empty_slug() {
+    let dir = tempfile::tempdir().unwrap();
+    store::write(
+        &dir.path().join("blocks.json"),
+        &serde_json::json!([{"id":0,"slug":"","name":"legacy empty slug"}]),
+    )
+    .unwrap();
+    let data = Store::open(dir.path().into(), "prod".into()).unwrap();
+    for cmd in ["dump", "dumpavg", "dumpinfo"] {
+        let r = telegram::command(&data, 0, cmd, "", "", Filter::default()).unwrap();
+        assert!(r.text.starts_with("ПИК\n"));
+        assert!(!r.text.contains("legacy empty slug"));
+        assert!(!r.text.contains("Самолёт"));
+    }
+}

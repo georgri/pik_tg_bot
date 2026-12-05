@@ -302,6 +302,9 @@ pub fn command(
         (args, None)
     };
     let k = slug(raw);
+    if k.is_empty() {
+        return text(view::list(s, chat, cmd));
+    }
     let Some((_, b)) = s.blocks().into_iter().flatten().find(|(key, _)| key == &k) else {
         return text(view::list(s, chat, cmd));
     };

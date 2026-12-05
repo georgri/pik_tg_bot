@@ -133,6 +133,7 @@ impl Store {
             .read()
             .unwrap()
             .iter()
+            .filter(|(k, _)| !k.is_empty())
             .map(|(k, b)| (k.clone(), b.clone()))
             .collect::<Vec<_>>()];
         lists.push(
