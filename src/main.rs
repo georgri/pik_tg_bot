@@ -1,5 +1,6 @@
 mod a101;
 mod chart;
+mod developers;
 mod excel;
 mod inventory;
 mod maintenance;
@@ -40,7 +41,8 @@ fn main() -> Result<()> {
             "-envtype" | "--envtype" => env = args.next().context("missing environment")?,
             "--data" => data = args.next().context("missing data directory")?.into(),
             "--check-data" | "--check-telegram" => mode = a,
-            "--preview" | "--check-source" | "-a101-snapshot" | "--a101-snapshot" => {
+            "--preview" | "--check-source" | "--refresh-catalog" | "-a101-snapshot"
+            | "--a101-snapshot" => {
                 mode = a;
                 param = args.next().context("missing argument")?
             }
@@ -100,6 +102,17 @@ fn main() -> Result<()> {
     if mode == "--check-source" {
         return check_source(&http, &store, &param);
     }
+    if mode == "--refresh-catalog" {
+        let source: developers::Developer = param.parse()?;
+        let observed = model::stamp(chrono::Utc::now());
+        let flats = source.fetch(&http)?;
+        let n = flats.len();
+        store
+            .inventory
+            .publish_developer(source, flats, &observed, |_, _, _| {})?;
+        println!("{} committed {n} offers at {observed}", source.name());
+        return Ok(());
+    }
     let token = telegram::token(&env)?;
     let tg = telegram::Telegram::new(http.clone(), &token);
     let me = tg.api("getMe", &json!({}))?;
@@ -133,6 +146,10 @@ fn main() -> Result<()> {
         let app = app.clone();
         periodic(label, seconds, move || job(&app))
     }
+    for source in developers::DEVELOPERS {
+        let app = app.clone();
+        periodic(source.code(), 60, move || app.developer(source));
+    }
     let backup_chat: i64 = include_str!("../assets/archive-chat.txt").trim().parse()?;
     let app2 = app.clone();
     periodic("backup", 3600, move || {
@@ -154,7 +171,7 @@ fn main() -> Result<()> {
     }
 }
 fn check(s: &Store) -> Result<()> {
-    let projects = s.pik.read().unwrap().len() + s.inventory.a101_blocks()?.len();
+    let projects: usize = s.blocks()?.iter().map(Vec::len).sum();
     let (flats, points) = s.inventory.counts()?;
     println!(
         "{}",

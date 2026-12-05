@@ -178,6 +178,7 @@ impl Updates {
             }
             let k = slug(path);
             let b = Block {
+                no_listings: false,
                 id: v.id,
                 name: v.name,
                 slug: path.into(),
@@ -240,7 +241,7 @@ impl Updates {
         let known: BTreeSet<_> = self
             .data
             .inventory
-            .a101_blocks()?
+            .source_blocks("a101")?
             .into_iter()
             .map(|(k, _)| k)
             .collect();
@@ -257,6 +258,7 @@ impl Updates {
                 if !initial {
                     if !known.contains(&k) {
                         added.push(Block {
+                            no_listings: false,
                             slug: k.clone(),
                             name: p.name.clone(),
                             id: 0,
@@ -265,15 +267,33 @@ impl Updates {
                     notices.extend(self.notices(&k, &p, c));
                 }
             }
-            Inventory::mark_feed(tx, &generation, &observed)?;
+            Inventory::mark_feed(tx, "a101", &generation, &observed)?;
             Ok((notices, added))
         })?;
         self.announce(&added, "#NewA101Projects");
         self.deliver(notices);
         Ok(())
     }
+    pub fn developer(&self, source: crate::developers::Developer) -> Result<()> {
+        let start = Utc::now();
+        let flats = source.fetch(&self.http)?;
+        let count = flats.len();
+        let mut notices = Vec::new();
+        self.data
+            .inventory
+            .publish_developer(source, flats, &stamp(start), |k, p, c| {
+                notices.extend(self.notices(k, p, c))
+            })?;
+        crate::maintenance::log(&format!(
+            "{} refreshed {count} offers in {}s",
+            source.code(),
+            (Utc::now() - start).num_seconds()
+        ));
+        self.deliver(notices);
+        Ok(())
+    }
     pub fn a101(&self) -> Result<()> {
-        let (generation, imported) = self.data.inventory.feed()?;
+        let (generation, imported) = self.data.inventory.feed("a101")?;
         let previous = if Utc::now().timestamp() - time(&imported) < 1800 {
             &generation
         } else {
@@ -385,4 +405,48 @@ pub fn fetch_pik(http: &Client, k: &str, b: &Block) -> Result<(Vec<Flat>, usize)
         page += 1;
     }
     Ok((flats, last))
+}
+
+#[test]
+fn catalog_price_drop_reaches_only_current_project_subscribers() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let data = Arc::new(Store::open(dir.path().into(), "dev".into())?);
+    let http = Client::new();
+    let updates = Updates {
+        data: data.clone(),
+        tg: Telegram::new(http.clone(), "unused"),
+        http,
+    };
+    for source in crate::developers::DEVELOPERS {
+        let project = source.project("test-project");
+        let mut f = Flat {
+            id: 1,
+            block_name: "ЖК".into(),
+            block_slug: project.clone(),
+            area: 40.,
+            price: 10_000_000,
+            status: "free".into(),
+            ..Default::default()
+        };
+        data.subscribe(41, &project, true)?;
+        data.subscribe(42, &project, true)?;
+        data.subscribe(42, &project, false)?;
+        data.inventory.publish_developer(
+            source,
+            vec![f.clone()],
+            "2026-12-01T10:00:00Z",
+            |_, _, _| panic!("initial alert"),
+        )?;
+        f.price = 8_500_000;
+        let mut messages = vec![];
+        data.inventory
+            .publish_developer(source, vec![f], "2026-12-01T10:01:00Z", |k, p, c| {
+                messages.extend(updates.notices(k, p, c));
+            })?;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].chat, 41);
+        assert!(messages[0].text.contains("price-15.0%"));
+        assert!(messages[0].text.contains(&format!("info_{project}_1")));
+    }
+    Ok(())
 }

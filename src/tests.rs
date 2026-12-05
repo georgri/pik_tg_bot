@@ -387,12 +387,14 @@ fn weekly_comparison_uses_the_same_points_as_full_history() -> Result<()> {
     };
     for days in 1..=35 {
         f.price_history.push(Point {
+            kopecks: 0,
             date: date(boundary - (36 - days) * 86400),
             price: 100 + days,
             status: "free".into(),
         });
     }
     f.price_history.push(Point {
+        kopecks: 0,
         date: date(boundary),
         price: 152,
         status: "free".into(),
@@ -418,5 +420,79 @@ fn weekly_comparison_uses_the_same_points_as_full_history() -> Result<()> {
         serde_json::to_value(detail.price_history)?,
         serde_json::to_value(f.price_history)?
     );
+    Ok(())
+}
+
+#[test]
+fn developer_snapshots_keep_exact_history_and_only_publish_complete_updates() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let st = Store::open(dir.path().into(), "dev".into())?;
+    let db = &st.inventory;
+    let times = [
+        "2026-12-01T10:00:00Z",
+        "2026-12-01T10:01:00Z",
+        "2026-12-01T10:02:00Z",
+        "2026-12-01T10:03:00Z",
+    ];
+    for source in developers::DEVELOPERS {
+        let k = source.project("test-project");
+        let flat = |id, price, kopecks| Flat {
+            id,
+            price,
+            kopecks,
+            area: 50.,
+            rooms: 1,
+            status: "free".into(),
+            source_id: format!("building-1-{id}а"),
+            block_name: "Тест".into(),
+            block_slug: k.clone(),
+            ..Default::default()
+        };
+        let first = vec![flat(11, 15000000, 13), flat(12, 0, 0)];
+        db.publish_developer(source, first.clone(), times[0], |_, _, _| {
+            panic!("initial alert")
+        })?;
+        db.publish_developer(source, first, times[1], |_, _, c| {
+            assert!(c.added.is_empty() && c.dropped.is_empty() && c.extreme.is_empty());
+        })?;
+        let second = vec![flat(11, 15000000, 14), flat(13, 17000000, 0)];
+        db.publish_developer(source, second.clone(), times[2], |_, _, c| {
+            assert_eq!(c.added.len(), 1)
+        })?;
+        assert!(db
+            .publish_developer(source, second.clone(), times[1], |_, _, _| {})
+            .is_err());
+        assert!(db
+            .publish_developer(source, vec![], times[3], |_, _, _| {})
+            .is_err());
+        let mut bad = second;
+        bad[1].source_id = "another-offer".into();
+        assert!(db
+            .publish_developer(source, bad, times[3], |_, _, _| {})
+            .is_err());
+        assert_eq!(db.feed(source.code())?.1, times[2]);
+        // A source outage does not age its last good snapshot out of /dump.
+        let now = time(times[3]) + 86400;
+        let mut ids: Vec<_> = db.listed(&k, now)?.iter().map(|f| f.id).collect();
+        ids.sort();
+        assert_eq!(ids, [11, 13]);
+        db.publish_developer(
+            source,
+            vec![flat(11, 15000000, 13), flat(13, 0, 0)],
+            times[3],
+            |_, _, c| {
+                assert!(c.dropped.is_empty() && c.extreme.is_empty());
+            },
+        )?;
+        let (f, _, _) = db.detail(&k, 11, now)?.unwrap();
+        assert_eq!(
+            f.history().iter().map(|p| p.kopecks).collect::<Vec<_>>(),
+            [13, 14, 13]
+        );
+        assert_eq!(f.history()[0].date, times[0]);
+        assert_eq!(db.detail(&k, 12, now)?.unwrap().0.updated, times[1]);
+        let hidden = telegram::command(&st, 1, "dump", &k, "", Filter::default())?.text;
+        assert!(hidden.contains("цена по запросу"));
+    }
     Ok(())
 }

@@ -446,3 +446,37 @@ pub fn token(env: &str) -> Result<String> {
     ensure!(!s.trim().is_empty(), "empty Telegram token");
     Ok(s.trim().to_owned())
 }
+
+// Drives real update handling and document uploads against a local Telegram API stub.
+// deploy/check-catalog-menu.py supplies the temporary catalog and the loopback port.
+#[cfg(test)]
+#[test]
+#[ignore = "run via deploy/check-catalog-menu.py with a populated staging database"]
+fn replay_catalog_menus() -> Result<()> {
+    let input = std::env::var("PIK_TEST_CATALOG_DIR")?;
+    let port: u16 = std::env::var("PIK_TEST_TELEGRAM_PORT")?.parse()?;
+    let tmp = tempfile::tempdir()?;
+    let source = rusqlite::Connection::open_with_flags(
+        Path::new(&input).join("flats_dev.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    source.backup("main", tmp.path().join("flats_dev.sqlite3"), None)?;
+    let store = Store::open(tmp.path().into(), "dev".into())?;
+    let (outgoing, replies) = sync_channel(2);
+    let tg = Telegram {
+        wire: Wire {
+            client: Client::new(),
+            base: format!("http://127.0.0.1:{port}/"),
+        },
+        outgoing,
+    };
+    loop {
+        let update = tg.api("getUpdates", &json!({}))?;
+        let Some(u) = update.get(0) else { break };
+        tg.update(&store, u)?;
+        for (chat, reply) in replies.try_iter() {
+            tg.send_reply(chat, reply)?;
+        }
+    }
+    Ok(())
+}

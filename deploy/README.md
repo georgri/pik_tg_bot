@@ -12,6 +12,29 @@ sudo service pik-tg-bot restart
 To monitor service:
 sudo journalctl -xefu pik-tg-bot
 
+### Developer catalogs
+
+The daemon polls the public apartment APIs on granelle.ru, level.ru, newsite.etalongroup.ru
+and donstroy.moscow. Each source starts its next scan 60 seconds after the preceding
+scan finishes. The bot publishes a complete source snapshot in one SQLite transaction.
+Failed scans keep the last published inventory. The first import establishes the
+price history and subsequent imports use the same subscription alerts as PIK and A101.
+
+To check a source independently, use a separate data directory:
+
+```sh
+./pik_tg_bot-app --envtype dev --data /tmp/pik-catalog-check --refresh-catalog etalon
+```
+
+The other source names are `granel`, `level` and `donstroy`. The built-in project
+directory includes completed projects. Live offers automatically add newly listed projects.
+
+To replay the Telegram menus and verify the corresponding Excel files for every active
+project, populate all four sources in the same dev directory. Build the Rust test
+executable with `cargo test --release --no-run` and pass its printed path and the dev
+data directory to `python3 deploy/check-catalog-menu.py`. The replay uses a loopback
+Telegram API and a private copy of the inventory.
+
 ### Samolet
 
 Scheduled catalog collection is disabled. The source investigation is tracked

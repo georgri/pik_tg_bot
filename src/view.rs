@@ -38,8 +38,25 @@ fn price(p: i64) -> String {
     }
     out
 }
+fn shown_price(value: i64, kopecks: u8) -> String {
+    if kopecks > 0 {
+        format!("{},{:02}R", price(value), kopecks)
+    } else if value > 0 {
+        format!("{}R", price(value))
+    } else {
+        "цена по запросу".into()
+    }
+}
+fn group_names() -> impl Iterator<Item = &'static str> {
+    ["ПИК", "А101"]
+        .into_iter()
+        .chain(crate::developers::DEVELOPERS.map(|d| d.name()))
+}
 pub(crate) fn settlement_quarter(f: &Flat) -> String {
     use chrono::{DateTime, Datelike, NaiveDate};
+    if !f.catalog_term.is_empty() {
+        return f.catalog_term.clone();
+    }
     let raw = f.settlement_date.trim();
     let date = NaiveDate::parse_from_str(raw, "%Y-%m-%d")
         .or_else(|_| DateTime::parse_from_rfc3339(raw).map(|d| d.date_naive()));
@@ -63,14 +80,23 @@ pub fn row(f: &Flat, env: &str, now: i64) -> String {
     if !corp.trim().is_empty() {
         parts.push(esc(&clean(corp)))
     }
-    parts.push(link(&f.listing(), &format!("{}r {:.1}m2", f.rooms, f.area)));
+    let kind = if f.is_apartment { "апарт. " } else { "" };
+    let rooms = match f.rooms {
+        -1 => "студия".into(),
+        0 => "комнатность не указана".into(),
+        n => format!("{n}r"),
+    };
+    parts.push(link(
+        &f.listing(),
+        &format!("{kind}{rooms} {:.1}m2", f.area),
+    ));
     parts.push(format!(
-        "{}R f{}{}",
-        price(f.price),
+        "{} f{}{}",
+        shown_price(f.price, f.kopecks),
         f.floor,
         if f.status == "reserve" { "🔒" } else { "" }
     ));
-    parts.push(settlement_quarter(f));
+    parts.push(esc(&settlement_quarter(f)));
     let finish = match f.finish() {
         "черновая" => "черн",
         "чистовая" => "чист",
@@ -81,7 +107,7 @@ pub fn row(f: &Flat, env: &str, now: i64) -> String {
         parts.push(esc(finish))
     }
     let mut detail = Vec::new();
-    if f.average_price > 0 {
+    if f.price > 0 && f.average_price > 0 {
         detail.push(format!("avg{:+.1}%", f.deviation()))
     }
     let reference = f.weekly_price.or_else(|| {
@@ -91,7 +117,7 @@ pub fn row(f: &Flat, env: &str, now: i64) -> String {
             .find(|p| time(&p.date) < now - 604800 && p.price > 0)
             .map(|p| p.price)
     });
-    if let Some(price) = reference {
+    if let Some(price) = reference.filter(|_| f.price > 0) {
         let diff = 100. * (f.price as f64 / price as f64 - 1.);
         if diff.abs() > 0.05 {
             detail.push(format!(
@@ -119,11 +145,15 @@ pub fn list(store: &Store, chat: i64, command: &str) -> Result<String> {
         .map(|s| s.block_slug)
         .collect();
     let mut out = vec![];
-    for (i, blocks) in store.blocks()?.iter().enumerate() {
-        if i > 0 && blocks.is_empty() {
+    for (name, blocks) in group_names().zip(store.blocks()?.iter()) {
+        if name != "ПИК" && blocks.is_empty() {
             continue;
         }
-        out.push(["ПИК", "\nА101"][i].into());
+        out.push(if out.is_empty() {
+            name.into()
+        } else {
+            format!("\n{name}")
+        });
         for (k, b) in blocks {
             let target = match command {
                 "dump" | "dumpavg" | "dumpinfo" | "sub" | "unsub" => command,
@@ -138,8 +168,7 @@ pub fn list(store: &Store, chat: i64, command: &str) -> Result<String> {
 }
 pub fn picker(store: &Store, chat: i64, page: usize) -> Result<Reply> {
     let groups = store.blocks()?;
-    let pages: Vec<_> = ["ПИК", "А101"]
-        .into_iter()
+    let pages: Vec<_> = group_names()
         .zip(&groups)
         .flat_map(|(name, group)| group.chunks(20).map(move |entries| (name, entries)))
         .collect();
@@ -160,7 +189,12 @@ pub fn picker(store: &Store, chat: i64, page: usize) -> Result<Reply> {
     let mut rows = Vec::new();
     for (slug, block) in entries {
         let status = if subs.contains(slug) { "✅" } else { "▫️" };
-        rows.push(vec![json!({"text":format!("{status} {}", block.name),"callback_data":format!("project|{}", key(slug))})]);
+        let availability = if block.no_listings {
+            " · нет квартир"
+        } else {
+            ""
+        };
+        rows.push(vec![json!({"text":format!("{status} {}{availability}", block.name),"callback_data":format!("project|{}", key(slug))})]);
     }
     let mut nav = vec![];
     if page > 0 {
@@ -172,6 +206,16 @@ pub fn picker(store: &Store, chat: i64, page: usize) -> Result<Reply> {
     if !nav.is_empty() {
         rows.push(nav);
     }
+    let mut shortcuts = Vec::new();
+    for (i, (name, _)) in pages.iter().enumerate() {
+        if i > 0 && pages[i - 1].0 == *name {
+            continue;
+        }
+        if *name != developer {
+            shortcuts.push(json!({"text":name,"callback_data":format!("list|{i}")}));
+        }
+    }
+    rows.extend(shortcuts.chunks(3).map(|row| row.to_vec()));
     let text = format!(
         "<b>Выберите ЖК · {developer}</b>  {}/{}\n✅ Вы подписаны   ▫️ Без подписки",
         page + 1,
@@ -321,15 +365,23 @@ pub fn project(
     if let Some((base, peers)) = detail {
         let f = &base;
         let mut lines = vec![
-            format!("info about flat #{} in complex {}", f.id, esc(k)),
+            format!(
+                "info about flat #{} in complex {}",
+                if f.source_id.is_empty() {
+                    f.id.to_string()
+                } else {
+                    esc(&f.source_id)
+                },
+                esc(k)
+            ),
             row(f, &store.env, now),
             "Price history".into(),
         ];
         for pt in f.history() {
             lines.push(format!(
-                "{} {}R {}",
+                "{} {} {}",
                 esc(&pt.date),
-                price(pt.price),
+                shown_price(pt.price, pt.kopecks),
                 esc(&pt.status)
             ))
         }
@@ -343,12 +395,13 @@ pub fn project(
     let mut selected: Vec<_> = listed.into_iter().filter(|f| filter.matches(f)).collect();
     if matches!(cmd, "dumpavg" | "xlsxavg") {
         selected.sort_by(|a, b| {
-            a.deviation()
-                .total_cmp(&b.deviation())
+            (a.price == 0)
+                .cmp(&(b.price == 0))
+                .then_with(|| a.deviation().total_cmp(&b.deviation()))
                 .then(a.id.cmp(&b.id))
         })
     } else {
-        selected.sort_by_key(|f| (f.price, f.id))
+        selected.sort_by_key(|f| (f.price == 0, f.price, f.kopecks, f.id))
     }
     if matches!(cmd, "xlsx" | "xlsxavg") {
         return Ok(Reply {

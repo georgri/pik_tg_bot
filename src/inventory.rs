@@ -1,4 +1,4 @@
-use crate::{a101, model::*, store};
+use crate::{a101, developers::Developer, model::*, store};
 use anyhow::{ensure, Context, Result};
 use flate2::{read::ZlibDecoder, write::ZlibEncoder, Compression};
 use rusqlite::types::{Value, ValueRef};
@@ -47,7 +47,15 @@ fn save_history(tx: &Transaction, k: &str, f: &Flat) -> Result<()> {
     let packed: Vec<_> = f
         .price_history
         .iter()
-        .map(|p| (&p.date, p.price, &p.status))
+        .map(|p| {
+            let amount = if p.kopecks == 0 {
+                serde_json::Number::from(p.price)
+            } else {
+                serde_json::Number::from_f64(p.price as f64 + f64::from(p.kopecks) / 100.)
+                    .expect("finite price")
+            };
+            (&p.date, amount, &p.status)
+        })
         .collect();
     let raw = serde_json::to_string(&packed)?;
     let data = if raw.len() >= 512 {
@@ -103,12 +111,21 @@ fn unpack(raw: ValueRef<'_>) -> Result<Vec<Point>> {
         }
         _ => anyhow::bail!("invalid stored history"),
     };
-    let v: Vec<(String, i64, String)> = serde_json::from_slice(bytes)?;
+    let v: Vec<(String, serde_json::Number, String)> = serde_json::from_slice(bytes)?;
     Ok(v.into_iter()
-        .map(|(date, price, status)| Point {
-            date,
-            price,
-            status,
+        .map(|(date, amount, status)| {
+            let (price, kopecks) = if let Some(v) = amount.as_i64() {
+                (v, 0)
+            } else {
+                let cents = (amount.as_f64().unwrap() * 100.).round() as i64;
+                (cents / 100, (cents % 100) as u8)
+            };
+            Point {
+                date,
+                price,
+                kopecks,
+                status,
+            }
         })
         .collect())
 }
@@ -189,7 +206,7 @@ fn import(tx: &Transaction, dir: &Path, env: &str, pik: &BTreeMap<String, Block>
             );
             import_project(tx, &k, "a101", &mut std::sync::Arc::unwrap_or_clone(p))?;
         }
-        Inventory::mark_feed(tx, &cat.generated_at, &cat.imported_at)?;
+        Inventory::mark_feed(tx, "a101", &cat.generated_at, &cat.imported_at)?;
     }
     Ok(())
 }
@@ -233,15 +250,20 @@ impl Inventory {
         tx.commit()?;
         Ok(value)
     }
-    pub fn a101_blocks(&self) -> Result<Vec<(String, Block)>> {
+    pub fn source_blocks(&self, source: &str) -> Result<Vec<(String, Block)>> {
         let c = self.reader.lock().unwrap();
-        let mut stmt = c.prepare_cached("SELECT key,name FROM projects WHERE source='a101'")?;
-        let rows = stmt.query_map([], |r| {
+        let mut stmt = c.prepare_cached(
+            "SELECT key,name,CASE WHEN p.source='a101' THEN 0 ELSE NOT EXISTS(
+           SELECT 1 FROM seen WHERE project=p.key AND ts>=unixepoch(feed.imported)) END
+           FROM projects p LEFT JOIN feed ON feed.source=p.source WHERE p.source=?",
+        )?;
+        let rows = stmt.query_map([source], |r| {
             let slug: String = r.get(0)?;
             Ok((
                 slug.clone(),
                 Block {
                     id: 0,
+                    no_listings: r.get(2)?,
                     slug,
                     name: r.get(1)?,
                 },
@@ -249,22 +271,68 @@ impl Inventory {
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
-    pub fn feed(&self) -> Result<(String, String)> {
+    pub fn feed(&self, source: &str) -> Result<(String, String)> {
         let c = self.reader.lock().unwrap();
         Ok(c.query_row(
-            "SELECT generation,imported FROM feed WHERE source='a101'",
-            [],
+            "SELECT generation,imported FROM feed WHERE source=?",
+            [source],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?
         .unwrap_or_default())
     }
-    pub fn mark_feed(tx: &Transaction, generation: &str, imported: &str) -> Result<()> {
+    pub fn mark_feed(
+        tx: &Transaction,
+        source: &str,
+        generation: &str,
+        imported: &str,
+    ) -> Result<()> {
         tx.execute(
-            "INSERT OR REPLACE INTO feed VALUES('a101',?,?)",
-            (generation, imported),
+            "INSERT OR REPLACE INTO feed VALUES(?,?,?)",
+            (source, generation, imported),
         )?;
         Ok(())
+    }
+    pub fn publish_developer(
+        &self,
+        source: Developer,
+        rows: Vec<Flat>,
+        observed: &str,
+        mut on_change: impl FnMut(&str, &Project, Changes),
+    ) -> Result<()> {
+        ensure!(!rows.is_empty(), "empty catalog");
+        let archive: Vec<(&str, &str, &str)> =
+            serde_json::from_str(include_str!("../assets/developer-projects.json"))?;
+        let mut groups = BTreeMap::<String, Vec<Flat>>::new();
+        for f in rows {
+            groups.entry(f.block_slug.clone()).or_default().push(f);
+        }
+        self.write(|tx| {
+            let previous: Option<String> = tx
+                .query_row(
+                    "SELECT imported FROM feed WHERE source=?",
+                    [source.code()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            ensure!(
+                previous.as_deref().is_none_or(|t| t < observed),
+                "superseded catalog snapshot"
+            );
+            for (provider, path, name) in archive.iter().filter(|r| r.0 == source.code()) {
+                tx.prepare_cached(
+                    "INSERT OR IGNORE INTO projects(key,source,name,last_page) VALUES (?,?,?,0)",
+                )?
+                .execute(params![source.project(path), provider, name])?;
+            }
+            for (k, flats) in groups {
+                let (p, c) = Self::refresh(tx, &k, source.code(), flats, observed, 0, None)?;
+                if previous.is_some() {
+                    on_change(&k, &p, c);
+                }
+            }
+            Self::mark_feed(tx, source.code(), observed, observed)
+        })
     }
     pub fn counts(&self) -> Result<(usize, usize)> {
         let c = self.reader.lock().unwrap();
@@ -288,28 +356,49 @@ impl Inventory {
         let mut old = Project::default();
         let mut keep_history = HashSet::new();
         let mut prev = tx.prepare_cached(
-            "SELECT f.price, f.status, f.created, s.observed, h.n
+            "SELECT f.price, f.status, f.created, s.observed, h.n,
+                CASE WHEN ?3 THEN coalesce(json_extract(f.body,'$.kopecks'),0) ELSE 0 END,
+                CASE WHEN ?4 THEN coalesce(json_extract(f.body,'$.sourceId'),'') ELSE '' END
              FROM flats f JOIN seen s USING(project,id) JOIN histories h USING(project,id)
-             WHERE f.project=? AND f.id=?",
+             WHERE f.project=?1 AND f.id=?2",
         )?;
         for f in &fresh {
             let prior = prev
-                .query_row((k, f.id), |r| {
-                    Ok((
-                        Flat {
-                            id: f.id,
-                            price: r.get(0)?,
-                            status: r.get(1)?,
-                            created: r.get(2)?,
-                            updated: r.get(3)?,
-                            ..Flat::default()
-                        },
-                        r.get::<_, usize>(4)?,
-                    ))
-                })
+                .query_row(
+                    params![
+                        k,
+                        f.id,
+                        matches!(source, "granel" | "level" | "etalon" | "donstroy"),
+                        !f.source_id.is_empty()
+                    ],
+                    |r| {
+                        Ok((
+                            Flat {
+                                id: f.id,
+                                price: r.get(0)?,
+                                kopecks: r.get(5)?,
+                                source_id: r.get(6)?,
+                                status: r.get(1)?,
+                                created: r.get(2)?,
+                                updated: r.get(3)?,
+                                ..Flat::default()
+                            },
+                            r.get::<_, usize>(4)?,
+                        ))
+                    },
+                )
                 .optional()?;
             if let Some((mut past, n)) = prior {
-                if n > 0 && past.price == f.price && past.status == f.status {
+                ensure!(
+                    past.source_id == f.source_id,
+                    "source ID collision for {k}/{}",
+                    f.id
+                );
+                if n > 0
+                    && past.price == f.price
+                    && past.kopecks == f.kopecks
+                    && past.status == f.status
+                {
                     keep_history.insert(f.id);
                 } else {
                     past.price_history = history(tx, k, f.id)?;
@@ -364,7 +453,9 @@ impl Inventory {
             let mut stmt = tx.prepare_cached(
                 "SELECT f.body, f.created, s.observed, h.weekly
                  FROM seen s JOIN flats f USING(project,id) JOIN histories h USING(project,id)
-                 WHERE s.project=? AND s.ts>?",
+                 WHERE s.project=?1 AND s.ts>COALESCE(
+                     (SELECT unixepoch(feed.imported)-1 FROM projects JOIN feed USING(source)
+                      WHERE projects.key=?1 AND projects.source NOT IN ('pik','a101')),?2)",
             )?;
             let mut rows = stmt.query((k, now - 3600))?;
             while let Some(r) = rows.next()? {
@@ -433,7 +524,9 @@ impl Inventory {
 fn menu_options(conn: &rusqlite::Connection, k: &str, now: i64) -> Result<Vec<Flat>> {
     let mut q = conn.prepare_cached(
         "SELECT DISTINCT f.rooms, f.finish, f.label FROM seen s JOIN flats f USING(project,id)
-                 WHERE s.project=? AND s.ts>?",
+                 WHERE s.project=?1 AND s.ts>COALESCE(
+                     (SELECT unixepoch(feed.imported)-1 FROM projects JOIN feed USING(source)
+                      WHERE projects.key=?1 AND projects.source NOT IN ('pik','a101')),?2)",
     )?;
     let rows = q.query_map((k, now - 3600), |r| {
         Ok(Flat {

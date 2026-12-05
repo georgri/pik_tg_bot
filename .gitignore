@@ -32,3 +32,4 @@
 /target/
 !/assets/pik-projects.json
 !/assets/initial-subscriptions.json
+!/assets/developer-projects.json

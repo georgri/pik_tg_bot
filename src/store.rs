@@ -107,9 +107,14 @@ impl Store {
             .filter(|(k, _)| !k.is_empty())
             .map(|(k, b)| (k.clone(), b.clone()))
             .collect::<Vec<_>>()];
-        lists.push(self.inventory.a101_blocks()?);
+        lists.push(self.inventory.source_blocks("a101")?);
+        for source in crate::developers::DEVELOPERS {
+            lists.push(self.inventory.source_blocks(source.code())?);
+        }
         for v in &mut lists {
-            v.sort_by(|a, b| (&a.1.name, &a.0).cmp(&(&b.1.name, &b.0)))
+            v.sort_by(|a, b| {
+                (a.1.no_listings, &a.1.name, &a.0).cmp(&(b.1.no_listings, &b.1.name, &b.0))
+            })
         }
         Ok(lists)
     }

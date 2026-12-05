@@ -27,12 +27,17 @@ where
 {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
+fn whole_rubles(kopecks: &u8) -> bool {
+    *kopecks == 0
+}
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Flat {
     pub id: i64,
     pub area: f64,
     pub price: i64,
+    #[serde(skip_serializing_if = "whole_rubles")]
+    pub kopecks: u8,
     #[serde(deserialize_with = "nullable")]
     pub floor: i32,
     #[serde(deserialize_with = "nullable")]
@@ -45,6 +50,12 @@ pub struct Flat {
     #[serde(deserialize_with = "nullable")]
     pub bulk_name: String,
     pub listing_url: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub source_id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub catalog_term: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_apartment: bool,
     pub finish_label: String,
     #[serde(deserialize_with = "nullable")]
     pub finish_type: i32,
@@ -80,10 +91,14 @@ pub struct Metro {
 pub struct Point {
     pub date: String,
     pub price: i64,
+    #[serde(skip_serializing_if = "whole_rubles")]
+    pub kopecks: u8,
     pub status: String,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Block {
+    #[serde(skip)]
+    pub no_listings: bool,
     #[serde(default)]
     pub id: i64,
     pub slug: String,
@@ -112,6 +127,9 @@ pub struct Sub {
 }
 
 impl Flat {
+    pub fn amount(&self) -> f64 {
+        self.price as f64 + f64::from(self.kopecks) / 100.
+    }
     pub fn listing(&self) -> std::borrow::Cow<'_, str> {
         if self.listing_url.is_empty() {
             format!("https://www.pik.ru/flat/{}", self.id).into()
@@ -133,8 +151,8 @@ impl Flat {
         }
     }
     pub fn deviation(&self) -> f64 {
-        if self.average_price > 0 && self.area > 0.0 {
-            (self.price as f64 / self.area / self.average_price as f64 - 1.) * 100.
+        if self.price > 0 && self.average_price > 0 && self.area > 0.0 {
+            (self.amount() / self.area / self.average_price as f64 - 1.) * 100.
         } else {
             0.
         }
@@ -145,6 +163,7 @@ impl Flat {
             h.push(Point {
                 date: self.updated.clone(),
                 price: self.price,
+                kopecks: self.kopecks,
                 status: self.status.clone(),
             })
         }
@@ -165,9 +184,10 @@ impl Flat {
                 if time(&q.date) - start > 3600 {
                     break;
                 }
-                if q.price == p.price {
-                    next = j + 1
+                if (q.price, q.kopecks, &q.status) != (p.price, p.kopecks, &p.status) {
+                    break;
                 }
+                next = j + 1;
             }
             result.push(p.clone());
             i = next;
@@ -188,7 +208,7 @@ pub fn merge(old: Project, mut fresh: Vec<Flat>, date: &str) -> (Project, Change
     let mut ids = HashSet::new();
     fresh.retain(|f| ids.insert(f.id));
     let mut avgs = HashMap::new();
-    for f in &fresh {
+    for f in fresh.iter().filter(|f| f.price > 0) {
         let a = avgs
             .entry((&f.block_slug, f.rooms, f.finish_type))
             .or_insert((0i64, 0f64));
@@ -198,7 +218,10 @@ pub fn merge(old: Project, mut fresh: Vec<Flat>, date: &str) -> (Project, Change
     let averages: Vec<_> = fresh
         .iter()
         .map(|f| {
-            let a = avgs[&(&f.block_slug, f.rooms, f.finish_type)];
+            let a = avgs
+                .get(&(&f.block_slug, f.rooms, f.finish_type))
+                .copied()
+                .unwrap_or_default();
             a.0.checked_div(a.1 as i64).unwrap_or_default()
         })
         .collect();
@@ -215,6 +238,7 @@ pub fn merge(old: Project, mut fresh: Vec<Flat>, date: &str) -> (Project, Change
         let point = Point {
             date: date.into(),
             price: f.price,
+            kopecks: f.kopecks,
             status: f.status.clone(),
         };
         if let Some(mut past) = previous.remove(&f.id) {
@@ -229,12 +253,20 @@ pub fn merge(old: Project, mut fresh: Vec<Flat>, date: &str) -> (Project, Change
             f.price_history = past.history();
             f.created = past.created;
             f.old_price = past.price;
-            if past.price != f.price || past.status != f.status || f.price_history.is_empty() {
+            if past.price != f.price
+                || past.kopecks != f.kopecks
+                || past.status != f.status
+                || f.price_history.is_empty()
+            {
                 f.price_history.push(point)
             }
-            if past.price > 0 && f.price * 100 <= past.price * 70 && f.deviation() <= -10.0 {
+            if f.price > 0
+                && past.price > 0
+                && f.price * 100 <= past.price * 70
+                && f.deviation() <= -10.0
+            {
                 changes.extreme.push(i)
-            } else if past.price > 0 && f.price * 100 <= past.price * 90 {
+            } else if f.price > 0 && past.price > 0 && f.price * 100 <= past.price * 90 {
                 changes.dropped.push(i)
             }
         } else {

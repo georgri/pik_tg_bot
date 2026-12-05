@@ -45,7 +45,7 @@ pub fn render(base: &Flat, all: &[Flat]) -> Result<Vec<u8>> {
             && base.area >= f.area * 0.95
             && base.area <= f.area * 1.05
         {
-            for p in f.history() {
+            for p in f.history().into_iter().filter(|p| p.price > 0) {
                 points.push((time(&p.date), p.price, f.status == "reserve"))
             }
         }
