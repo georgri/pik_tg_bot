@@ -39,7 +39,7 @@ struct Stats {
     #[serde(default)]
     last_page: usize,
     #[serde(default)]
-    blocks: Vec<i64>,
+    blocks: Vec<Option<i64>>,
     count_blocks: Option<i64>,
 }
 #[derive(Deserialize)]
@@ -162,14 +162,13 @@ impl Updates {
         )
     }
     pub fn blocks(&self) -> Result<()> {
-        let resp: Page<PikBlock> = self
-            .http
-            .get(format!(
-                "{PIK}/block?type=1,2&location=2,3&flatLimit=1&blockLimit=2000"
-            ))
-            .send()?
-            .error_for_status()?
-            .json()?;
+        let resp: Page<PikBlock> = pik_request(
+            &self.http,
+            &format!("{PIK}/block?type=1,2&location=2,3&flatLimit=1&blockLimit=2000"),
+        )
+        .send()?
+        .error_for_status()?
+        .json()?;
         ensure!(!resp.data.items.is_empty(), "empty project list");
         let mut next = self.data.pik.read().unwrap().clone();
         let mut added = vec![];
@@ -375,24 +374,46 @@ pub fn periodic(name: &'static str, seconds: u64, job: impl Fn() -> Result<()> +
         .expect("start worker");
 }
 
+fn pik_request(http: &Client, url: &str) -> reqwest::blocking::RequestBuilder {
+    http.get(url)
+        .header("Accept", "application/json, text/plain, */*")
+        .header("Accept-Language", "ru,en;q=0.9")
+        .header("Cache-Control", "no-cache")
+}
+
 pub fn fetch_pik(http: &Client, k: &str, b: &Block) -> Result<(Vec<Flat>, usize)> {
     let mut flats = vec![];
     let mut page = 1;
     let mut last = 1;
     while page <= last {
-        let url=format!("{PIK}/flat-by-block/{}?type=1,2&location=2,3&sortBy=price&orderBy=asc&onlyFlats=1&flatLimit=8&flatPage={page}",b.id);
+        let url = format!("{PIK}/flat-by-block/{}", b.id);
+        let page_index = page.to_string();
+        let query = [
+            ("flatLimit", "8"),
+            ("flatPage", page_index.as_str()),
+            ("location", "2,3"),
+            ("onlyFlats", "1"),
+            ("orderBy", "asc"),
+            ("sortBy", "price"),
+            ("type", "1,2"),
+        ];
         let mut valid = None;
         for _ in 0..3 {
-            let page = http
-                .get(&url)
+            let response = pik_request(http, &url)
+                .query(&query)
                 .send()?
-                .error_for_status()?
-                .json::<Page<Flat>>()?;
-            if page.data.stats.count_blocks.unwrap_or(1) <= 1
-                && (page.data.stats.blocks.is_empty() || page.data.stats.blocks.contains(&b.id))
-                && page.data.items.iter().all(|f| slug(&f.block_slug) == k)
+                .error_for_status()?;
+            let result: Page<serde_json::Value> = response.json()?;
+            if result.data.stats.count_blocks.unwrap_or(1) <= 1
+                && (result.data.stats.blocks.is_empty()
+                    || result.data.stats.blocks.contains(&Some(b.id)))
+                && result
+                    .data
+                    .items
+                    .iter()
+                    .all(|f| f["blockSlug"].as_str().is_some_and(|s| slug(s) == k))
             {
-                valid = Some(page.data);
+                valid = Some(result.data);
                 break;
             }
         }
@@ -402,10 +423,11 @@ pub fn fetch_pik(http: &Client, k: &str, b: &Block) -> Result<(Vec<Flat>, usize)
             ensure!(last < 100000, "invalid last page")
         }
         ensure!(!batch.items.is_empty(), "empty PIK page {}", page);
-        for f in &batch.items {
-            ensure!(f.id > 0 && f.area > 0. && f.price > 0, "invalid PIK flat")
+        for row in batch.items {
+            let f: Flat = serde_json::from_value(row)?;
+            ensure!(f.id > 0 && f.area > 0. && f.price > 0, "invalid PIK flat");
+            flats.push(f);
         }
-        flats.extend(batch.items);
         page += 1;
     }
     Ok((flats, last))
