@@ -106,9 +106,6 @@ fn main() -> Result<()> {
         data: store.clone(),
         http,
         tg: tg.clone(),
-        samolet_endpoint: std::env::var("SAMOLET_SNAPSHOT_URL")
-            .ok()
-            .filter(|s| !s.is_empty()),
     });
     for (label, seconds, job) in [
         (
@@ -118,11 +115,7 @@ fn main() -> Result<()> {
         ),
         ("pik-flats", 60, Updates::pik_all),
         ("a101", 60, Updates::a101),
-        ("samolet", 1200, Updates::samolet),
     ] {
-        if label == "samolet" && app.samolet_endpoint.is_none() {
-            continue;
-        }
         let app = app.clone();
         periodic(label, seconds, move || job(&app))
     }
@@ -156,12 +149,10 @@ fn check(s: &Store) -> Result<()> {
         flats += p.flats.len();
         points += p.flats.iter().map(|f| f.price_history.len()).sum::<usize>();
     }
-    for feed in [&s.a101, &s.samolet] {
-        for p in feed.read().unwrap().projects.values() {
-            projects += 1;
-            flats += p.flats.len();
-            points += p.flats.iter().map(|f| f.price_history.len()).sum::<usize>();
-        }
+    for p in s.a101.read().unwrap().projects.values() {
+        projects += 1;
+        flats += p.flats.len();
+        points += p.flats.iter().map(|f| f.price_history.len()).sum::<usize>();
     }
     println!(
         "{}",

@@ -33,8 +33,8 @@ func TestSamoletSnapshotAndCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := filepath.Join("data", "samolet-test.json")
-	if msg := run("/list").text; !strings.Contains(msg, "Ожидаем первую загрузку") {
-		t.Fatal("missing initial source status")
+	if msg := run("/list").text; strings.Contains(msg, "Ожидаем первую загрузку") {
+		t.Fatal("unexpected inactive source status")
 	}
 	a := flatstorage.Flat{ID: 467804, BlockSlug: "samolet_17", BlockName: "Большое Юрлово", ListingURL: "https://samolet.ru/project/bolshoe-yurlovo/flats/467804/", Price: 4769044, Area: 22.2, Rooms: 1, Floor: 11, FinishLabel: "без отделки", Status: "free"}
 	b := a

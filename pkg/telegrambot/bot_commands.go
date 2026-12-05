@@ -55,8 +55,6 @@ func formatList(command string, subscribed map[string]bool, pik, a101, samolet B
 	}
 	if len(samolet) > 0 {
 		appendGroup("\nСамолёт", samolet)
-	} else if samoletEnabled() {
-		lines = append(lines, "\nСамолёт", "Ожидаем первую загрузку квартир Москвы и области.")
 	}
 	return strings.Join(lines, "\n")
 }

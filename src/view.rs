@@ -123,12 +123,9 @@ pub fn list(store: &Store, chat: i64, command: &str) -> String {
     let mut out = vec![];
     for (i, blocks) in store.blocks().iter().enumerate() {
         if i > 0 && blocks.is_empty() {
-            if i == 2 && std::env::var("SAMOLET_SNAPSHOT_URL").is_ok() {
-                out.push("\nСамолёт\nОжидаем первую загрузку квартир Москвы и области.".into())
-            }
             continue;
         }
-        out.push(["ПИК", "\nА101", "\nСамолёт"][i].into());
+        out.push(["ПИК", "\nА101"][i].into());
         for (k, b) in blocks {
             let c = if command.starts_with("dump") {
                 command
@@ -234,20 +231,16 @@ pub fn project(
     id: Option<i64>,
 ) -> Result<Reply> {
     let now = Utc::now().timestamp();
-    let mut asof = now;
     let saved;
     let catalog;
-    let p = if k.starts_with("a101_") || k.starts_with("samolet_") {
-        catalog = store.feed(k).read().unwrap().clone();
-        if k.starts_with("samolet_") {
-            asof = time(&catalog.generated_at)
-        }
+    let p = if k.starts_with("a101_") {
+        catalog = store.a101.read().unwrap().clone();
         &catalog.projects[k]
     } else {
         saved = store.pik_project(k)?;
         &saved
     };
-    let listed: Vec<_> = p.flats.iter().filter(|f| f.listed(k, asof)).collect();
+    let listed: Vec<_> = p.flats.iter().filter(|f| f.listed(now)).collect();
     let subscribed = store
         .subscriptions()
         .iter()
@@ -313,15 +306,6 @@ pub fn project(
         lines.extend(selected.into_iter().map(|f| row(f, &store.env, now)));
         lines.join("\n")
     };
-    if k.starts_with("samolet_") && now - asof > 3600 {
-        if let Some(d) = chrono::DateTime::from_timestamp(asof, 0) {
-            reply.text = format!(
-                "Последние данные от {}\n{}",
-                d.format("%d.%m.%Y %H:%M UTC"),
-                reply.text
-            )
-        }
-    }
     reply.pin = true;
     Ok(reply)
 }

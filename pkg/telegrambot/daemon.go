@@ -46,10 +46,6 @@ func RunForever() {
 
 	wg.Add(1)
 	go func() { defer wg.Done(); runA101Updates(ctx) }()
-	if samoletEnabled() {
-		wg.Add(1)
-		go func() { defer wg.Done(); runSamoletUpdates(ctx) }()
-	}
 
 	go RunUpdateFlatsForever(ctx, wg)
 

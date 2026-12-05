@@ -43,7 +43,6 @@ pub struct Store {
     pub dir: PathBuf,
     pub pik: RwLock<BTreeMap<String, Block>>,
     pub a101: RwLock<Arc<Catalog>>,
-    pub samolet: RwLock<Arc<Catalog>>,
     pub subs: RwLock<BTreeMap<String, Vec<Sub>>>,
 }
 impl Store {
@@ -84,19 +83,11 @@ impl Store {
         };
         Ok(Self {
             a101: load("a101")?,
-            samolet: load("samolet")?,
             dir,
             env,
             pik: RwLock::new(pik),
             subs: RwLock::new(subs),
         })
-    }
-    pub fn feed(&self, s: &str) -> &RwLock<Arc<Catalog>> {
-        if s.starts_with("a101") {
-            &self.a101
-        } else {
-            &self.samolet
-        }
     }
     pub fn path(&self, s: &str) -> PathBuf {
         self.dir.join(format!("{}_{}.json", slug(s), self.env))
@@ -144,26 +135,24 @@ impl Store {
             .iter()
             .map(|(k, b)| (k.clone(), b.clone()))
             .collect::<Vec<_>>()];
-        for state in [&self.a101, &self.samolet] {
-            lists.push(
-                state
-                    .read()
-                    .unwrap()
-                    .projects
-                    .iter()
-                    .map(|(k, p)| {
-                        (
-                            k.clone(),
-                            Block {
-                                slug: k.clone(),
-                                name: p.name.clone(),
-                                id: 0,
-                            },
-                        )
-                    })
-                    .collect(),
-            );
-        }
+        lists.push(
+            self.a101
+                .read()
+                .unwrap()
+                .projects
+                .iter()
+                .map(|(k, p)| {
+                    (
+                        k.clone(),
+                        Block {
+                            slug: k.clone(),
+                            name: p.name.clone(),
+                            id: 0,
+                        },
+                    )
+                })
+                .collect(),
+        );
         for v in &mut lists {
             v.sort_by(|a, b| (&a.1.name, &a.0).cmp(&(&b.1.name, &b.0)))
         }

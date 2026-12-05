@@ -10,8 +10,7 @@ use chrono::Utc;
 use reqwest::blocking::Client;
 use serde::Deserialize;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
-    io::Read,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
     thread,
     time::Duration,
@@ -21,7 +20,6 @@ pub struct Updates {
     pub data: Arc<Store>,
     pub http: Client,
     pub tg: Telegram,
-    pub samolet_endpoint: Option<String>,
 }
 #[derive(Deserialize)]
 struct Page<T> {
@@ -232,7 +230,6 @@ impl Updates {
     }
     fn publish(
         &self,
-        source: &str,
         old: &Catalog,
         rows: Vec<Flat>,
         generation: String,
@@ -282,18 +279,11 @@ impl Updates {
             &self
                 .data
                 .dir
-                .join(format!("{source}_catalog_{}.json", self.data.env)),
+                .join(format!("a101_catalog_{}.json", self.data.env)),
             &next,
         )?;
-        *self.data.feed(source).write().unwrap() = Arc::new(next);
-        self.announce(
-            &added,
-            if source == "a101" {
-                "#NewA101Projects"
-            } else {
-                "#NewSamoletProjects"
-            },
-        );
+        *self.data.a101.write().unwrap() = Arc::new(next);
+        self.announce(&added, "#NewA101Projects");
         self.deliver(notices);
         Ok(())
     }
@@ -326,40 +316,7 @@ impl Updates {
                 None
             };
         let flats = s.offers.values().map(|o| o.flat()).collect::<Result<_>>()?;
-        self.publish(
-            "a101",
-            &old,
-            flats,
-            s.generated_at,
-            stamp(Utc::now()),
-            baseline,
-        )
-    }
-    pub fn samolet(&self) -> Result<()> {
-        let endpoint = self
-            .samolet_endpoint
-            .as_deref()
-            .context("missing endpoint")?;
-        ensure!(
-            reqwest::Url::parse(endpoint)?.scheme() == "https",
-            "expected HTTPS"
-        );
-        let response = self.http.get(endpoint).send()?.error_for_status()?;
-        let mut bytes = Vec::new();
-        response.take((64 << 20) + 1).read_to_end(&mut bytes)?;
-        ensure!(bytes.len() <= 64 << 20, "oversized snapshot");
-        let old = self.data.samolet.read().unwrap().clone();
-        let Some((s, t)) = samolet_snapshot(&bytes, &old.generated_at)? else {
-            return Ok(());
-        };
-        self.publish(
-            "samolet",
-            &old,
-            s.flats,
-            s.observed_at.clone(),
-            stamp(t.to_utc()),
-            None,
-        )
+        self.publish(&old, flats, s.generated_at, stamp(Utc::now()), baseline)
     }
 }
 pub fn periodic(name: &'static str, seconds: u64, job: impl Fn() -> Result<()> + Send + 'static) {
@@ -434,70 +391,4 @@ pub fn fetch_pik(http: &Client, k: &str, b: &Block) -> Result<(Vec<Flat>, usize)
         page += 1;
     }
     Ok((flats, last))
-}
-
-#[derive(Deserialize)]
-struct SamoletSnapshot {
-    observed_at: String,
-    count: usize,
-    flats: Vec<Flat>,
-}
-
-fn samolet_snapshot(
-    bytes: &[u8],
-    previous: &str,
-) -> Result<Option<(SamoletSnapshot, chrono::DateTime<chrono::FixedOffset>)>> {
-    let s: SamoletSnapshot = serde_json::from_slice(bytes)?;
-    let t = chrono::DateTime::parse_from_rfc3339(&s.observed_at)?;
-    ensure!(
-        s.count > 0
-            && s.count == s.flats.len()
-            && (previous.is_empty() || t >= chrono::DateTime::parse_from_rfc3339(previous)?)
-            && t.timestamp() <= Utc::now().timestamp() + 60,
-        "invalid or outdated snapshot"
-    );
-    if !previous.is_empty() && t == chrono::DateTime::parse_from_rfc3339(previous)? {
-        return Ok(None);
-    }
-    let mut ids = HashSet::new();
-    for f in &s.flats {
-        ensure!(
-            f.block_slug.starts_with("samolet_")
-                && !f.block_name.is_empty()
-                && f.area >= 1.
-                && f.status == "free"
-                && f.price > 0
-                && f.id > 0
-                && ids.insert(f.id),
-            "invalid snapshot row {}",
-            f.id
-        )
-    }
-    Ok(Some((s, t)))
-}
-
-#[cfg(test)]
-mod snapshot_tests {
-    use super::*;
-    #[test]
-    fn validates_collector_snapshot_and_preserves_generation_precision() {
-        let f = serde_json::json!({"id":8,"price":12,"area":20,"status":"free","blockSlug":"samolet_5","blockName":"Дом"});
-        let mut v = serde_json::json!({"observed_at":"2026-01-01T12:30:45.123Z","count":1,"flats":[f.clone()]});
-        let data = v.to_string();
-        assert!(
-            samolet_snapshot(data.as_bytes(), "2026-01-01T12:30:45.120Z")
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            samolet_snapshot(data.as_bytes(), "2026-01-01T12:30:45.123Z")
-                .unwrap()
-                .is_none()
-        );
-        assert!(samolet_snapshot(data.as_bytes(), "2026-01-01T12:30:45.124Z").is_err());
-        v["count"] = serde_json::json!(2);
-        assert!(samolet_snapshot(v.to_string().as_bytes(), "").is_err());
-        v["flats"].as_array_mut().unwrap().push(f);
-        assert!(samolet_snapshot(v.to_string().as_bytes(), "").is_err());
-    }
 }

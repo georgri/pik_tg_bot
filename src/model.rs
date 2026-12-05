@@ -165,13 +165,8 @@ impl Flat {
         }
         result
     }
-    pub fn listed(&self, source: &str, as_of: i64) -> bool {
-        let updated = time(&self.updated);
-        if source.starts_with("samolet_") {
-            updated == as_of
-        } else {
-            as_of - updated < 3600
-        }
+    pub fn listed(&self, as_of: i64) -> bool {
+        as_of - time(&self.updated) < 3600
     }
 }
 pub struct Changes {

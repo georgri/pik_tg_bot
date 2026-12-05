@@ -27,8 +27,8 @@ fn old_prices_missing_offers_and_duplicates_survive_refresh() {
         f.price_history.iter().map(|p| p.price).collect::<Vec<_>>(),
         [100, 80]
     );
-    assert!(!second.flats[2].listed("samolet_x", time(d2)));
-    assert!(f.listed("samolet_x", time(d2)));
+    assert!(!second.flats[2].listed(time(d2)));
+    assert!(f.listed(time(d2)));
 }
 const HEAD: &str = r#"<realty-feed xmlns="http://webmaster.yandex.ru/schemas/feed/realty/2010-06"><generation-date>2026-12-01T05:10:00Z</generation-date>"#;
 const OFFER: &str = r#"<offer internal-id="35"><type>продажа</type><property-type>жилая</property-type><category>квартира</category><building-name> ЖК
@@ -138,4 +138,17 @@ fn pik_optional_prices_can_be_null() {
     assert_eq!(f.old_price, 0);
     assert_eq!(f.price, 13800000);
     assert_eq!(f.block_slug, "volp");
+}
+
+#[test]
+fn archived_samolet_source_is_not_loaded_or_listed() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("samolet_catalog_prod.json"),
+        b"obsolete snapshot",
+    )
+    .unwrap();
+    let store = Store::open(tmp.path().into(), "prod".into()).unwrap();
+    assert!(!view::list(&store, 0, "list").contains("Самолёт"));
+    assert!(!view::list(&store, 0, "dump").contains("Самолёт"));
 }
