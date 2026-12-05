@@ -27,3 +27,7 @@
 
 # Go workspace file
 #go.work
+
+/target/
+!/assets/pik-projects.json
+!/assets/initial-subscriptions.json

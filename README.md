@@ -7,6 +7,16 @@ Bot to check real estate developer's new offers
 - Output new flats to telegram bot's channel
 - Save new information to a local file
 
+## Running the Telegram bot
+
+Build the Rust daemon with `make build` (Rust 1.88+). From the repository
+root, start `./pik_tg_bot-app -envtype prod`. The process reads `bot.token`,
+the existing `data/` inventories, price histories and chat subscriptions.
+Testing uses `test-bot.token` or `TELEGRAM_BOT_TOKEN`.
+The systemd working directory and executable name are the same as before.
+Run `cargo test --locked` for the offline tests. To validate a copy of the
+production data, use `./pik_tg_bot-app -envtype prod --data DIR --check-data`.
+
 ## A101 in Telegram
 
 The bot checks the A101 apartment feed once per minute. In `/list` and the
@@ -23,10 +33,10 @@ dumps while their history stays available by ID.
 
 ## One-shot A101 snapshot
 
-Run from the repository root with Go 1.21+:
+Run from the repository root after building the daemon:
 
 ```sh
-go run ./cmd -a101-snapshot data/a101.json
+./pik_tg_bot-app -a101-snapshot data/a101.json
 ```
 
 This one-shot command reads A101's public Yandex XML feed, keeps a separate

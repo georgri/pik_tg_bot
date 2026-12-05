@@ -1,0 +1,44 @@
+{
+  "dev": [
+    {
+      "chat_id": -1002057808675,
+      "block_slug": "2ngt"
+    },
+    {
+      "chat_id": -1002057808675,
+      "block_slug": "ytnv"
+    }
+  ],
+  "test": [
+    {
+      "chat_id": -1002057808675,
+      "block_slug": "2ngt"
+    },
+    {
+      "chat_id": -1002057808675,
+      "block_slug": "ytnv"
+    }
+  ],
+  "prod": [
+    {
+      "chat_id": -1001451631453,
+      "block_slug": "2ngt"
+    },
+    {
+      "chat_id": -1001439896663,
+      "block_slug": "sp"
+    },
+    {
+      "chat_id": -1002066659264,
+      "block_slug": "ytnv"
+    },
+    {
+      "chat_id": -1002087536270,
+      "block_slug": "kolskaya8"
+    },
+    {
+      "chat_id": -1002123708132,
+      "block_slug": "hp"
+    }
+  ]
+}

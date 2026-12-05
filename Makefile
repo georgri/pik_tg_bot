@@ -1,36 +1,30 @@
-BINARY_NAME=pik_tg_bot
+BINARY_NAME = pik_tg_bot-app
 .DEFAULT_GOAL := run
 
 build:
-	mkdir -p logs
-	mkdir -p data
-	go build -o ./${BINARY_NAME}-app ./cmd
-
+	cargo build --locked --release
+	cp target/release/pik-tg-bot $(BINARY_NAME)
 
 run: build
-	./${BINARY_NAME}-app -envtype testing
+	./$(BINARY_NAME) -envtype test
 
-
-build_and_run: build run
+build_and_run: run
 
 clean:
-	go clean
-	rm ./${BINARY_NAME}-app
-
+	cargo clean
+	$(RM) $(BINARY_NAME)
 
 test:
-	go test ./...
-
+	cargo test --locked
 
 test_coverage:
-	go test ./... -coverprofile=coverage.out
-
+	cargo llvm-cov --locked
 
 dep:
-	go mod download
+	cargo fetch --locked
 
 vet:
-	go vet
+	cargo check --locked --all-targets
 
 lint:
-	golangcli-lint run --enable-all
+	cargo clippy --locked --all-targets

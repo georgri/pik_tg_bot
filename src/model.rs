@@ -1,0 +1,250 @@
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+pub fn stamp(t: DateTime<Utc>) -> String {
+    t.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+pub fn time(s: &str) -> i64 {
+    DateTime::parse_from_rfc3339(s)
+        .map(|d| d.timestamp())
+        .unwrap_or(i64::MIN / 2)
+}
+pub fn slug(s: &str) -> String {
+    let path = s.trim().trim_matches('/');
+    path.split_once('/')
+        .map_or(path, |(_, rest)| rest)
+        .replace('/', "__")
+        .replace('-', "_")
+}
+pub fn clean(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+fn nullable<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Flat {
+    pub id: i64,
+    pub area: f64,
+    pub price: i64,
+    pub floor: i32,
+    pub rooms: i32,
+    pub status: String,
+    #[serde(deserialize_with = "nullable")]
+    pub block_name: String,
+    #[serde(deserialize_with = "nullable")]
+    pub block_slug: String,
+    #[serde(deserialize_with = "nullable")]
+    pub bulk_name: String,
+    pub listing_url: String,
+    pub finish_label: String,
+    pub finish_type: i32,
+    #[serde(deserialize_with = "nullable")]
+    pub settlement_date: String,
+    pub average_price: i64,
+    pub old_price: i64,
+    pub created: String,
+    pub updated: String,
+    #[serde(default, deserialize_with = "nullable")]
+    pub price_history: Vec<Point>,
+    #[serde(deserialize_with = "nullable")]
+    pub metro: Metro,
+    #[serde(deserialize_with = "nullable")]
+    pub plan_url: String,
+    pub max_floor: i32,
+}
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Metro {
+    #[serde(deserialize_with = "nullable")]
+    pub name: String,
+    #[serde(deserialize_with = "nullable")]
+    pub color: String,
+}
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Point {
+    pub date: String,
+    pub price: i64,
+    pub status: String,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Block {
+    #[serde(default)]
+    pub id: i64,
+    pub slug: String,
+    pub name: String,
+}
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Project {
+    pub name: String,
+    #[serde(deserialize_with = "nullable")]
+    pub flats: Vec<Flat>,
+    #[serde(rename = "LastPage")]
+    pub last_page: usize,
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Catalog {
+    pub generated_at: String,
+    pub imported_at: String,
+    pub projects: BTreeMap<String, std::sync::Arc<Project>>,
+}
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+pub struct Sub {
+    pub chat_id: i64,
+    pub block_slug: String,
+}
+
+impl Flat {
+    pub fn finish(&self) -> &str {
+        if !self.finish_label.is_empty() {
+            return self
+                .finish_label
+                .strip_suffix(" отделка")
+                .unwrap_or(&self.finish_label);
+        }
+        match self.finish_type {
+            1 => "отделка",
+            2 => "whitebox",
+            _ => "без отделки",
+        }
+    }
+    pub fn deviation(&self) -> f64 {
+        if self.average_price > 0 && self.area > 0.0 {
+            (self.price as f64 / self.area / self.average_price as f64 - 1.) * 100.
+        } else {
+            0.
+        }
+    }
+    pub fn history(&self) -> Vec<Point> {
+        let mut h = self.price_history.clone();
+        if h.is_empty() {
+            h.push(Point {
+                date: self.updated.clone(),
+                price: self.price,
+                status: self.status.clone(),
+            })
+        }
+        if let Some(last) = h.last_mut() {
+            if last.status.is_empty() {
+                last.status.clone_from(&self.status)
+            }
+        }
+        h.retain(|p| time(&p.date) >= 1672531200);
+        h.sort_by_key(|p| time(&p.date));
+        let mut result = Vec::new();
+        let mut i = 0;
+        while i < h.len() {
+            let p = &h[i];
+            let start = time(&p.date);
+            let mut next = i + 1;
+            for (j, q) in h.iter().enumerate().skip(i + 1) {
+                if time(&q.date) - start > 3600 {
+                    break;
+                }
+                if q.price == p.price {
+                    next = j + 1
+                }
+            }
+            result.push(p.clone());
+            i = next;
+        }
+        result
+    }
+    pub fn listed(&self, source: &str, as_of: i64) -> bool {
+        let updated = time(&self.updated);
+        if source.starts_with("samolet_") {
+            updated == as_of
+        } else {
+            as_of - updated < 3600
+        }
+    }
+}
+pub struct Changes {
+    pub added: Vec<usize>,
+    pub dropped: Vec<usize>,
+    pub extreme: Vec<usize>,
+}
+pub fn merge(old: Project, mut fresh: Vec<Flat>, date: &str) -> (Project, Changes) {
+    let mut ids = HashSet::new();
+    fresh.retain(|f| ids.insert(f.id));
+    let mut avgs = HashMap::new();
+    for f in &fresh {
+        let a = avgs
+            .entry((&f.block_slug, f.rooms, f.finish_type))
+            .or_insert((0i64, 0f64));
+        a.0 += f.price;
+        a.1 += f.area;
+    }
+    let averages: Vec<_> = fresh
+        .iter()
+        .map(|f| {
+            let a = avgs[&(&f.block_slug, f.rooms, f.finish_type)];
+            a.0.checked_div(a.1 as i64).unwrap_or_default()
+        })
+        .collect();
+    let mut changes = Changes {
+        added: vec![],
+        dropped: vec![],
+        extreme: vec![],
+    };
+    let mut previous: HashMap<_, _> = old.flats.into_iter().map(|f| (f.id, f)).collect();
+    for (i, f) in fresh.iter_mut().enumerate() {
+        f.average_price = averages[i];
+        f.updated = date.into();
+        f.created = date.into();
+        let point = Point {
+            date: date.into(),
+            price: f.price,
+            status: f.status.clone(),
+        };
+        if let Some(mut past) = previous.remove(&f.id) {
+            if past.created.is_empty() {
+                past.created = DateTime::from_timestamp(time(date) - 315360000, 0)
+                    .map(stamp)
+                    .unwrap_or_else(|| date.to_owned())
+            }
+            if past.updated.is_empty() {
+                past.updated.clone_from(&past.created)
+            }
+            f.price_history = past.history();
+            f.created = past.created;
+            f.old_price = past.price;
+            if past.price != f.price || past.status != f.status || f.price_history.is_empty() {
+                f.price_history.push(point)
+            }
+            if past.price > 0 && f.price * 100 <= past.price * 70 && f.deviation() <= -10.0 {
+                changes.extreme.push(i)
+            } else if past.price > 0 && f.price * 100 <= past.price * 90 {
+                changes.dropped.push(i)
+            }
+        } else {
+            changes.added.push(i);
+            if f.deviation() <= -30. {
+                changes.extreme.push(i)
+            }
+            f.price_history = vec![point];
+        }
+    }
+    let name = fresh
+        .first()
+        .map(|f| f.block_name.clone())
+        .unwrap_or(old.name);
+    fresh.extend(previous.into_values());
+    (
+        Project {
+            name,
+            flats: fresh,
+            last_page: old.last_page,
+        },
+        changes,
+    )
+}
