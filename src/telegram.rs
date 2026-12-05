@@ -181,7 +181,7 @@ impl Telegram {
                 return Ok(());
             }
             let Some((k, b)) = s
-                .blocks()
+                .blocks()?
                 .into_iter()
                 .flatten()
                 .find(|(k, _)| view::key(k) == a[1])
@@ -293,7 +293,7 @@ pub fn command(
         return text(format!("Hello, {}!", view::esc(name)));
     }
     if matches!(cmd, "start" | "list") {
-        return text(view::list(s, chat, cmd));
+        return text(view::list(s, chat, cmd)?);
     }
     let (raw, id) = if cmd == "info" {
         let (k, id) = args.rsplit_once('_').unwrap_or(("", args));
@@ -303,10 +303,10 @@ pub fn command(
     };
     let k = slug(raw);
     if k.is_empty() {
-        return text(view::list(s, chat, cmd));
+        return text(view::list(s, chat, cmd)?);
     }
-    let Some((_, b)) = s.blocks().into_iter().flatten().find(|(key, _)| key == &k) else {
-        return text(view::list(s, chat, cmd));
+    let Some((_, b)) = s.blocks()?.into_iter().flatten().find(|(key, _)| key == &k) else {
+        return text(view::list(s, chat, cmd)?);
     };
     match cmd {
         "dump" | "dumpavg" | "dumpinfo" | "info" => view::project(s, chat, &k, &b, cmd, filter, id),

@@ -13,6 +13,7 @@
 # data
 *.token
 *.json
+/data/*.sqlite3*
 *.log
 *.tar.gz
 

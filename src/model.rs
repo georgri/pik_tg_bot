@@ -64,6 +64,8 @@ pub struct Flat {
     pub plan_url: String,
     #[serde(deserialize_with = "nullable")]
     pub max_floor: i32,
+    #[serde(skip)]
+    pub weekly_price: Option<i64>,
 }
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -165,6 +167,7 @@ impl Flat {
         }
         result
     }
+    #[cfg(test)]
     pub fn listed(&self, as_of: i64) -> bool {
         as_of - time(&self.updated) < 3600
     }

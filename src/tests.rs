@@ -149,8 +149,8 @@ fn archived_samolet_source_is_not_loaded_or_listed() {
     )
     .unwrap();
     let store = Store::open(tmp.path().into(), "prod".into()).unwrap();
-    assert!(!view::list(&store, 0, "list").contains("Самолёт"));
-    assert!(!view::list(&store, 0, "dump").contains("Самолёт"));
+    assert!(!view::list(&store, 0, "list").unwrap().contains("Самолёт"));
+    assert!(!view::list(&store, 0, "dump").unwrap().contains("Самолёт"));
 }
 
 #[test]
@@ -168,4 +168,205 @@ fn dump_without_a_project_opens_picker_with_legacy_empty_slug() {
         assert!(!r.text.contains("legacy empty slug"));
         assert!(!r.text.contains("Самолёт"));
     }
+}
+
+#[test]
+fn sqlite_import_refresh_rollback_backup_and_archived_flats() -> Result<()> {
+    use crate::inventory::Inventory;
+    let tmp = tempfile::tempdir()?;
+    let k = "volp";
+    let t1 = "2026-10-01T10:00:00Z";
+    let t2 = "2026-10-02T10:00:00Z";
+    let flat = |id, price| Flat {
+        id,
+        price,
+        area: 25.,
+        block_slug: k.into(),
+        block_name: "Дом".into(),
+        status: "free".into(),
+        ..Flat::default()
+    };
+    let (old, _) = model::merge(Project::default(), vec![flat(1, 100), flat(2, 110)], t1);
+    store::write(&tmp.path().join("volp_0.json"), &old)?;
+    let st = Store::open(tmp.path().into(), "prod".into())?;
+    let db = &st.inventory;
+    assert_eq!(db.counts()?, (2, 2));
+    let refresh = |tx: &rusqlite::Transaction| {
+        Inventory::refresh(
+            tx,
+            k,
+            "pik",
+            vec![flat(1, 80), flat(1, 80), flat(3, 120)],
+            t2,
+            1,
+            None,
+        )
+    };
+    let fail: Result<()> = db.write(|tx| {
+        refresh(tx)?;
+        bail!("abort")
+    });
+    assert!(fail.is_err());
+    assert_eq!(db.counts()?, (2, 2));
+    let (_, changes) = db.write(refresh)?;
+    assert_eq!(changes.dropped.len(), 1);
+    assert_eq!(changes.added.len(), 1);
+    db.write(refresh)?;
+    assert_eq!(db.counts()?, (3, 4));
+    let mut ids: Vec<_> = db.listed(k, time(t2))?.into_iter().map(|f| f.id).collect();
+    ids.sort();
+    assert_eq!(ids, [1, 3]);
+    let (archived, _, _) = db.detail(k, 2, time(t2))?.unwrap();
+    assert_eq!(archived.updated, t1);
+    let (current, _, _) = db.detail(k, 1, time(t2))?.unwrap();
+    assert_eq!(
+        current
+            .price_history
+            .iter()
+            .map(|p| p.price)
+            .collect::<Vec<_>>(),
+        [100, 80]
+    );
+    let backup = tempfile::tempdir()?;
+    db.backup(&backup.path().join("flats_prod.sqlite3"))?;
+    drop(st);
+    fs::write(tmp.path().join("volp_0.json"), "legacy no longer used")?;
+    for path in [tmp.path(), backup.path()] {
+        let st = Store::open(path.into(), "prod".into())?;
+        assert_eq!(st.inventory.counts()?, (3, 4));
+    }
+    Ok(())
+}
+
+/// Replays the same active offers over a disposable copy using both storage paths.
+#[test]
+#[ignore = "set PIK_BENCH_PROJECT to a legacy project JSON snapshot"]
+fn storage_refresh_benchmark() -> Result<()> {
+    use crate::inventory::Inventory;
+    use std::time::Instant;
+    let seed: Project = store::read(Path::new(&std::env::var("PIK_BENCH_PROJECT")?))?;
+    let as_of = seed
+        .flats
+        .iter()
+        .map(|f| time(&f.updated))
+        .max()
+        .context("empty project")?;
+    let fresh: Vec<_> = seed
+        .flats
+        .iter()
+        .filter(|f| f.listed(as_of))
+        .cloned()
+        .map(|mut f| {
+            f.price_history.clear();
+            f.created.clear();
+            f.updated.clear();
+            f
+        })
+        .collect();
+    let tmp = tempfile::tempdir()?;
+    let k = "benchmark";
+    let p = tmp.path().join("benchmark_prod.json");
+    store::write(&p, &seed)?;
+    let st = Store::open(tmp.path().into(), "prod".into())?;
+    let mut samples = [Vec::new(), Vec::new()];
+    for i in 0..10 {
+        let date = stamp(chrono::DateTime::from_timestamp(as_of + 60 * (i + 1), 0).unwrap());
+        for mode in [i as usize % 2, 1 - i as usize % 2] {
+            let input = fresh.clone();
+            let start = Instant::now();
+            if mode == 0 {
+                let (next, _) = model::merge(store::read(&p)?, input, &date);
+                store::write(&p, &next)?;
+            } else {
+                st.inventory.write(|tx| {
+                    Inventory::refresh(tx, k, "pik", input, &date, seed.last_page, None)
+                })?;
+            }
+            if i > 0 {
+                samples[mode].push(start.elapsed().as_micros());
+            }
+        }
+    }
+    for (mode, values) in ["json", "sqlite"].into_iter().zip(&mut samples) {
+        values.sort();
+        println!(
+            "{mode}: {} archived+current, {} incoming, median refresh {:.2} ms",
+            seed.flats.len(),
+            fresh.len(),
+            values[values.len() / 2] as f64 / 1000.
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn settlement_quarter_uses_the_developers_calendar_date() {
+    for (project, date, expected) in [
+        ("moskvorechye", "2028-12-31T00:00:00+00:00", "28Q4"),
+        ("moskvorechye", "2028-04-01T00:00:00+03:00", "28Q2"),
+        ("moskvorechye", "2028-10-01", "28Q4"),
+        ("moskvorechye", "", "срок не указан"),
+        ("moskvorechye", "bad-date", "срок не указан"),
+        ("a101_7", "unknown", "срок не указан"),
+        ("a101_7", "", "сдан"),
+    ] {
+        let f = Flat {
+            id: 1019667,
+            block_slug: project.into(),
+            settlement_date: date.into(),
+            ..Flat::default()
+        };
+        let line = view::row(&f, "prod", 0);
+        assert!(line.contains(expected), "{line}");
+    }
+}
+
+#[test]
+fn weekly_comparison_uses_the_same_points_as_full_history() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let now = chrono::Utc::now().timestamp();
+    let boundary = now - 604800;
+    let date = |t| stamp(chrono::DateTime::from_timestamp(t, 0).unwrap());
+    let mut f = Flat {
+        id: 7,
+        area: 30.,
+        price: 180,
+        block_slug: "volp".into(),
+        updated: date(now),
+        ..Default::default()
+    };
+    for days in 1..=35 {
+        f.price_history.push(Point {
+            date: date(boundary - (36 - days) * 86400),
+            price: 100 + days,
+            status: "free".into(),
+        });
+    }
+    f.price_history.push(Point {
+        date: date(boundary),
+        price: 152,
+        status: "free".into(),
+    });
+    store::write(
+        &dir.path().join("volp_prod.json"),
+        &Project {
+            flats: vec![f.clone()],
+            ..Project::default()
+        },
+    )?;
+    let st = Store::open(dir.path().into(), "prod".into())?;
+    for (as_of, expected) in [(now, 135), (now + 1, 152)] {
+        let listing = st.inventory.listed("volp", as_of)?.pop().unwrap();
+        assert_eq!(listing.weekly_price, Some(expected));
+        assert_eq!(
+            view::row(&listing, "prod", as_of),
+            view::row(&f, "prod", as_of)
+        );
+    }
+    let (detail, _, _) = st.inventory.detail("volp", 7, now)?.unwrap();
+    assert_eq!(
+        serde_json::to_value(detail.price_history)?,
+        serde_json::to_value(f.price_history)?
+    );
+    Ok(())
 }

@@ -1,4 +1,4 @@
-use crate::telegram::Telegram;
+use crate::{store::Store, telegram::Telegram};
 use anyhow::{Context, Result};
 use chrono::{Days, Local};
 use flate2::{write::GzEncoder, Compression};
@@ -54,7 +54,7 @@ fn upload(tg: &Telegram, p: &Path, chat: i64) -> Result<()> {
         || Ok(reqwest::blocking::multipart::Part::file(p)?),
     )
 }
-pub fn backup(tg: &Telegram, data: &Path, chat: i64) -> Result<()> {
+pub fn backup(tg: &Telegram, store: &Store, chat: i64) -> Result<()> {
     let dir = Path::new("data_backup");
     fs::create_dir_all(dir)?;
     let target = dir.join(format!(
@@ -66,10 +66,27 @@ pub fn backup(tg: &Telegram, data: &Path, chat: i64) -> Result<()> {
     {
         let gz = GzEncoder::new(tmp.as_file(), Compression::fast());
         let mut tar = tar::Builder::new(gz);
-        for entry in fs::read_dir(data)? {
+        let snapshot = tempfile::NamedTempFile::new_in(dir)?;
+        store.inventory.backup(snapshot.path())?;
+        let db_name = store
+            .inventory
+            .path
+            .file_name()
+            .context("inventory file name")?;
+        tar.append_path_with_name(snapshot.path(), Path::new("data").join(db_name))?;
+        let suffix = format!("_{}.json", store.env);
+        for entry in fs::read_dir(&store.dir)? {
             let e = entry?;
             let name = e.file_name();
-            if e.file_type()?.is_file() && !name.to_string_lossy().starts_with('.') {
+            let n = name.to_string_lossy();
+            let legacy_catalog = n.ends_with(&suffix)
+                && !n.starts_with("telegram_offset_")
+                && !n.starts_with("samolet_catalog_");
+            if e.file_type()?.is_file()
+                && !n.starts_with('.')
+                && !n.contains(".sqlite3")
+                && !legacy_catalog
+            {
                 tar.append_path_with_name(e.path(), Path::new("data").join(&name))?;
             }
         }

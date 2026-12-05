@@ -1,5 +1,6 @@
 mod a101;
 mod chart;
+mod inventory;
 mod maintenance;
 mod model;
 mod store;
@@ -122,7 +123,7 @@ fn main() -> Result<()> {
     let backup_chat: i64 = include_str!("../assets/archive-chat.txt").trim().parse()?;
     let app2 = app.clone();
     periodic("backup", 3600, move || {
-        maintenance::backup(&app2.tg, &app2.data.dir, backup_chat)
+        maintenance::backup(&app2.tg, &app2.data, backup_chat)
     });
     let log_tg = tg.clone();
     periodic("log-rotation", 300, move || {
@@ -140,20 +141,8 @@ fn main() -> Result<()> {
     }
 }
 fn check(s: &Store) -> Result<()> {
-    let mut projects = 0;
-    let mut flats = 0;
-    let mut points = 0;
-    for b in s.pik.read().unwrap().keys() {
-        let p = s.pik_project(b)?;
-        projects += 1;
-        flats += p.flats.len();
-        points += p.flats.iter().map(|f| f.price_history.len()).sum::<usize>();
-    }
-    for p in s.a101.read().unwrap().projects.values() {
-        projects += 1;
-        flats += p.flats.len();
-        points += p.flats.iter().map(|f| f.price_history.len()).sum::<usize>();
-    }
+    let projects = s.pik.read().unwrap().len() + s.inventory.a101_blocks()?.len();
+    let (flats, points) = s.inventory.counts()?;
     println!(
         "{}",
         json!({"projects":projects,"flats":flats,"history_points":points,"subscriptions":s.subscriptions().len()})

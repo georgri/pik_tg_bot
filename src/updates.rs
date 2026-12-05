@@ -1,5 +1,6 @@
 use crate::{
     a101,
+    inventory::Inventory,
     model::*,
     store::{self, Store},
     telegram::Telegram,
@@ -196,10 +197,10 @@ impl Updates {
     }
     pub fn pik(&self, k: &str, b: &Block) -> Result<()> {
         let (flats, last) = fetch_pik(&self.http, k, b)?;
-        let old = self.data.pik_project(k)?;
-        let (mut p, c) = merge(old, flats, &stamp(Utc::now()));
-        p.last_page = last;
-        store::write(&self.data.path(k), &p)?;
+        let (p, c) = self
+            .data
+            .inventory
+            .write(|tx| Inventory::refresh(tx, k, "pik", flats, &stamp(Utc::now()), last, None))?;
         self.deliver(self.notices(k, &p, c));
         Ok(())
     }
@@ -230,67 +231,51 @@ impl Updates {
     }
     fn publish(
         &self,
-        old: &Catalog,
+        initial: bool,
         rows: Vec<Flat>,
         generation: String,
         observed: String,
         baseline: Option<a101::Snapshot>,
     ) -> Result<()> {
-        let mut next = Catalog {
-            generated_at: generation,
-            imported_at: observed.clone(),
-            projects: old.projects.clone(),
-        };
-        let initial = old.generated_at.is_empty();
+        let known: BTreeSet<_> = self
+            .data
+            .inventory
+            .a101_blocks()?
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
         let mut groups = BTreeMap::<String, Vec<Flat>>::new();
         for f in rows {
             groups.entry(f.block_slug.clone()).or_default().push(f)
         }
-        let mut notices = vec![];
-        let mut added = vec![];
-        for (k, flats) in groups {
-            let existing = old.projects.get(&k);
-            let mut prior = existing.map(|p| p.as_ref().clone()).unwrap_or_default();
-            if let Some(base) = &baseline {
-                for fresh in &flats {
-                    if let Some(seed) = base.offers.get(&fresh.id.to_string()) {
-                        let mut f = fresh.clone();
-                        f.created = base.generated_at.clone();
-                        f.updated = f.created.clone();
-                        f.price = seed.price_rub;
-                        prior.flats.push(f)
+        let (notices, added) = self.data.inventory.write(|tx| {
+            let mut notices = vec![];
+            let mut added = vec![];
+            for (k, flats) in groups {
+                let (p, c) =
+                    Inventory::refresh(tx, &k, "a101", flats, &observed, 0, baseline.as_ref())?;
+                if !initial {
+                    if !known.contains(&k) {
+                        added.push(Block {
+                            slug: k.clone(),
+                            name: p.name.clone(),
+                            id: 0,
+                        });
                     }
+                    notices.extend(self.notices(&k, &p, c));
                 }
             }
-            let (p, c) = merge(prior, flats, &observed);
-            if !initial {
-                if existing.is_none() {
-                    added.push(Block {
-                        slug: k.clone(),
-                        name: p.name.clone(),
-                        id: 0,
-                    })
-                }
-                notices.extend(self.notices(&k, &p, c))
-            }
-            next.projects.insert(k, Arc::new(p));
-        }
-        store::write(
-            &self
-                .data
-                .dir
-                .join(format!("a101_catalog_{}.json", self.data.env)),
-            &next,
-        )?;
-        *self.data.a101.write().unwrap() = Arc::new(next);
+            Inventory::mark_feed(tx, &generation, &observed)?;
+            Ok((notices, added))
+        })?;
         self.announce(&added, "#NewA101Projects");
         self.deliver(notices);
         Ok(())
     }
     pub fn a101(&self) -> Result<()> {
-        let old = self.data.a101.read().unwrap().clone();
-        let previous = if Utc::now().timestamp() - time(&old.imported_at) < 1800 {
-            &old.generated_at
+        let (generation, imported) = self.data.inventory.feed()?;
+        let previous = if Utc::now().timestamp() - time(&imported) < 1800 {
+            &generation
         } else {
             ""
         };
@@ -298,25 +283,34 @@ impl Updates {
             return Ok(());
         };
         ensure!(
-            time(&s.generated_at) >= time(&old.generated_at),
+            time(&s.generated_at) >= time(&generation),
             "outdated A101 feed"
         );
         let base = self.data.dir.join("a101.json");
-        let baseline =
-            if self.data.env == "prod" && old.generated_at.is_empty() && base.try_exists()? {
-                let b: a101::Snapshot = store::read(&base)?;
-                ensure!(
-                    time(&b.generated_at) > 0
-                        && !b.offers.is_empty()
-                        && time(&s.generated_at) >= time(&b.generated_at),
-                    "invalid A101 baseline"
-                );
-                Some(b)
-            } else {
-                None
-            };
-        let flats = s.offers.values().map(|o| o.flat()).collect::<Result<_>>()?;
-        self.publish(&old, flats, s.generated_at, stamp(Utc::now()), baseline)
+        let baseline = if self.data.env == "prod" && generation.is_empty() && base.try_exists()? {
+            let b: a101::Snapshot = store::read(&base)?;
+            ensure!(
+                time(&b.generated_at) > 0
+                    && !b.offers.is_empty()
+                    && time(&s.generated_at) >= time(&b.generated_at),
+                "invalid A101 baseline"
+            );
+            Some(b)
+        } else {
+            None
+        };
+        let flats = s
+            .offers
+            .into_values()
+            .map(|o| o.flat())
+            .collect::<Result<_>>()?;
+        self.publish(
+            generation.is_empty(),
+            flats,
+            s.generated_at,
+            stamp(Utc::now()),
+            baseline,
+        )
     }
 }
 pub fn periodic(name: &'static str, seconds: u64, job: impl Fn() -> Result<()> + Send + 'static) {

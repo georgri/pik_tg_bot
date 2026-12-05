@@ -1,12 +1,12 @@
-use crate::model::*;
-use anyhow::{ensure, Context, Result};
+use crate::{inventory::Inventory, model::*};
+use anyhow::{Context, Result};
 use serde::{de::DeserializeOwned, Serialize};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::{BufReader, BufWriter, Write},
     path::{Path, PathBuf},
-    sync::{Arc, RwLock},
+    sync::RwLock,
 };
 pub fn read<T: DeserializeOwned>(p: &Path) -> Result<T> {
     serde_json::from_reader(BufReader::new(File::open(p)?))
@@ -42,7 +42,7 @@ pub struct Store {
     pub env: String,
     pub dir: PathBuf,
     pub pik: RwLock<BTreeMap<String, Block>>,
-    pub a101: RwLock<Arc<Catalog>>,
+    pub inventory: Inventory,
     pub subs: RwLock<BTreeMap<String, Vec<Sub>>>,
 }
 impl Store {
@@ -62,42 +62,13 @@ impl Store {
         for (k, v) in defaults {
             subs.entry(k).or_insert(v);
         }
-        let load = |s: &str| -> Result<RwLock<Arc<Catalog>>> {
-            let path = dir.join(format!("{s}_catalog_{env}.json"));
-            let c: Catalog = optional(&path)?;
-            if path.exists() {
-                ensure!(
-                    time(&c.generated_at) > 0 && !c.projects.is_empty(),
-                    "invalid catalog {s}"
-                );
-                for (k, p) in &c.projects {
-                    ensure!(
-                        k.starts_with(&format!("{s}_"))
-                            && !p.name.is_empty()
-                            && p.flats.first().map(|f| &f.block_slug) == Some(k),
-                        "invalid project {k}"
-                    );
-                }
-            }
-            Ok(RwLock::new(Arc::new(c)))
-        };
         Ok(Self {
-            a101: load("a101")?,
+            inventory: Inventory::open(&dir, &env, &pik)?,
             dir,
             env,
             pik: RwLock::new(pik),
             subs: RwLock::new(subs),
         })
-    }
-    pub fn path(&self, s: &str) -> PathBuf {
-        self.dir.join(format!("{}_{}.json", slug(s), self.env))
-    }
-    pub fn pik_project(&self, s: &str) -> Result<Project> {
-        let p = self.path(s);
-        if p.try_exists()? {
-            return read(&p);
-        }
-        optional(&self.dir.join(format!("{}_0.json", slug(s))))
     }
     pub fn subscriptions(&self) -> Vec<Sub> {
         self.subs
@@ -127,7 +98,7 @@ impl Store {
         *guard = next;
         Ok(true)
     }
-    pub fn blocks(&self) -> Vec<Vec<(String, Block)>> {
+    pub fn blocks(&self) -> Result<Vec<Vec<(String, Block)>>> {
         let mut lists = vec![self
             .pik
             .read()
@@ -136,27 +107,10 @@ impl Store {
             .filter(|(k, _)| !k.is_empty())
             .map(|(k, b)| (k.clone(), b.clone()))
             .collect::<Vec<_>>()];
-        lists.push(
-            self.a101
-                .read()
-                .unwrap()
-                .projects
-                .iter()
-                .map(|(k, p)| {
-                    (
-                        k.clone(),
-                        Block {
-                            slug: k.clone(),
-                            name: p.name.clone(),
-                            id: 0,
-                        },
-                    )
-                })
-                .collect(),
-        );
+        lists.push(self.inventory.a101_blocks()?);
         for v in &mut lists {
             v.sort_by(|a, b| (&a.1.name, &a.0).cmp(&(&b.1.name, &b.0)))
         }
-        lists
+        Ok(lists)
     }
 }

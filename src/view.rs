@@ -38,6 +38,18 @@ fn price(p: i64) -> String {
     }
     out
 }
+fn settlement_quarter(f: &Flat) -> String {
+    use chrono::{DateTime, Datelike, NaiveDate};
+    let raw = f.settlement_date.trim();
+    let date = NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+        .or_else(|_| DateTime::parse_from_rfc3339(raw).map(|d| d.date_naive()));
+    match date {
+        Ok(d) => format!("{:02}Q{}", d.year() % 100, d.month0() / 3 + 1),
+        // The A101 importer sets an empty date only for an explicitly ready building.
+        Err(_) if raw.is_empty() && f.block_slug.starts_with("a101_") => "сдан".into(),
+        Err(_) => "срок не указан".into(),
+    }
+}
 pub fn row(f: &Flat, env: &str, now: i64) -> String {
     let mut parts = Vec::new();
     let corp = if f.listing_url.is_empty() {
@@ -66,15 +78,7 @@ pub fn row(f: &Flat, env: &str, now: i64) -> String {
         f.floor,
         if f.status == "reserve" { "🔒" } else { "" }
     ));
-    let quarter = if f.settlement_date == "unknown" {
-        "срок не указан".into()
-    } else if let Ok(date) = chrono::NaiveDate::parse_from_str(&f.settlement_date, "%Y-%m-%d") {
-        use chrono::Datelike;
-        format!("{:02}Q{}", date.year() % 100, (date.month() - 1) / 3 + 1)
-    } else {
-        "сдан".into()
-    };
-    parts.push(quarter);
+    parts.push(settlement_quarter(f));
     let finish = match f.finish() {
         "черновая" => "черн",
         "чистовая" => "чист",
@@ -88,13 +92,15 @@ pub fn row(f: &Flat, env: &str, now: i64) -> String {
     if f.average_price > 0 {
         detail.push(format!("avg{:+.1}%", f.deviation()))
     }
-    if let Some(p) = f
-        .history()
-        .iter()
-        .rev()
-        .find(|p| time(&p.date) < now - 604800 && p.price > 0)
-    {
-        let diff = 100. * (f.price as f64 / p.price as f64 - 1.);
+    let reference = f.weekly_price.or_else(|| {
+        f.history()
+            .into_iter()
+            .rev()
+            .find(|p| time(&p.date) < now - 604800 && p.price > 0)
+            .map(|p| p.price)
+    });
+    if let Some(price) = reference {
+        let diff = 100. * (f.price as f64 / price as f64 - 1.);
         if diff.abs() > 0.05 {
             detail.push(format!(
                 "{}{:.1}%",
@@ -113,7 +119,7 @@ pub fn row(f: &Flat, env: &str, now: i64) -> String {
     ));
     parts.join(" ")
 }
-pub fn list(store: &Store, chat: i64, command: &str) -> String {
+pub fn list(store: &Store, chat: i64, command: &str) -> Result<String> {
     let subs: HashSet<_> = store
         .subscriptions()
         .into_iter()
@@ -121,7 +127,7 @@ pub fn list(store: &Store, chat: i64, command: &str) -> String {
         .map(|s| s.block_slug)
         .collect();
     let mut out = vec![];
-    for (i, blocks) in store.blocks().iter().enumerate() {
+    for (i, blocks) in store.blocks()?.iter().enumerate() {
         if i > 0 && blocks.is_empty() {
             continue;
         }
@@ -146,7 +152,7 @@ pub fn list(store: &Store, chat: i64, command: &str) -> String {
             ))
         }
     }
-    out.join("\n")
+    Ok(out.join("\n"))
 }
 #[derive(Default, Clone, PartialEq)]
 pub struct Filter {
@@ -231,16 +237,25 @@ pub fn project(
     id: Option<i64>,
 ) -> Result<Reply> {
     let now = Utc::now().timestamp();
-    let saved;
-    let catalog;
-    let p = if k.starts_with("a101_") {
-        catalog = store.a101.read().unwrap().clone();
-        &catalog.projects[k]
+    let mut detail = None;
+    let menu_flats = if cmd == "info" {
+        let Some((base, peers, options)) =
+            store.inventory.detail(k, id.unwrap_or_default(), now)?
+        else {
+            return Ok(Reply {
+                text: format!(
+                    "No flats found with ID {} in complex {k}",
+                    id.unwrap_or_default()
+                ),
+                ..Default::default()
+            });
+        };
+        detail = Some((base, peers));
+        options
     } else {
-        saved = store.pik_project(k)?;
-        &saved
+        store.inventory.listed(k, now)?
     };
-    let listed: Vec<_> = p.flats.iter().filter(|f| f.listed(now)).collect();
+    let listed: Vec<_> = menu_flats.iter().collect();
     let subscribed = store
         .subscriptions()
         .iter()
@@ -255,16 +270,8 @@ pub fn project(
         )),
         ..Reply::default()
     };
-    if cmd == "info" {
-        let Some(f) = p.flats.iter().find(|f| Some(f.id) == id) else {
-            return Ok(Reply {
-                text: format!(
-                    "No flats found with ID {} in complex {k}",
-                    id.unwrap_or_default()
-                ),
-                ..Default::default()
-            });
-        };
+    if let Some((base, peers)) = detail {
+        let f = &base;
         let mut lines = vec![
             format!("info about flat #{} in complex {}", f.id, esc(k)),
             row(f, &store.env, now),
@@ -278,7 +285,7 @@ pub fn project(
                 esc(&pt.status)
             ))
         }
-        reply.photo = crate::chart::render(f, &p.flats)?;
+        reply.photo = crate::chart::render(f, &peers)?;
         if reply.photo.is_empty() {
             lines.push("Not enough data for a price comparison".into())
         }
