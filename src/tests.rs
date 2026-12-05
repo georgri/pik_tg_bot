@@ -116,7 +116,7 @@ fn stored_catalog_menu_sort_and_subscription_roundtrip() {
         let reply = telegram::command(&s, 123, "project", k, "", Filter::default()).unwrap();
         assert!(reply.text.is_empty());
         let (hint, keyboard) = reply.menu.unwrap();
-        assert_eq!(hint, view::menu_text("Дом", subscribed));
+        assert_eq!(hint, format!("<b>Дом</b>\nПодписка {}", if subscribed { "включена" } else { "выключена" }));
         assert_eq!(keyboard["inline_keyboard"][0][0]["callback_data"], "list");
         assert!(keyboard["inline_keyboard"][2][0]["callback_data"]
             .as_str()
@@ -543,7 +543,7 @@ fn search_links_to_projects_across_developers_and_preserves_filters() -> Result<
         .iter()
         .filter_map(|row| row[0]["callback_data"].as_str()?.strip_prefix("project|"))
         .collect();
-    assert_eq!(hits.len(), 4);
+    assert_eq!(hits.len(), developers::DEVELOPERS.len());
     let k = developers::Developer::Donstroy.project("test-name");
     st.subscribe(7, &k, true)?;
     let (_, keyboard) = telegram::command(&st, 7, "list", "парк Донстрой", "", Filter::default())?

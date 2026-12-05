@@ -82,6 +82,7 @@ pub fn row(f: &Flat, env: &str, now: i64) -> String {
     }
     let kind = if f.is_apartment { "апарт. " } else { "" };
     let rooms = match f.rooms {
+        FOUR_OR_MORE_ROOMS => "4+r".into(),
         -1 => "студия".into(),
         0 => "комнатность не указана".into(),
         n => format!("{n}r"),
@@ -228,6 +229,8 @@ pub fn search(store: &Store, chat: i64, raw: &str, page: usize) -> Result<Reply>
             "левел level",
             "эталон etalon",
             "донстрой donstroy",
+            "среда sreda",
+            "мр групп mr group mrgroup",
         ];
         let mut hits = vec![];
         for ((developer, blocks), alias) in group_names().zip(&groups).zip(aliases) {
@@ -351,10 +354,18 @@ pub struct Reply {
     pub document: Option<crate::excel::Document>,
     pub pin: bool,
 }
-pub fn menu_text(name: &str, sub: bool) -> String {
+pub fn source_note(project: &str) -> &'static str {
+    if project.starts_with("mrgroup_") {
+        "\nИсточник цен — агентство САП"
+    } else {
+        ""
+    }
+}
+pub fn menu_text(block: &Block, sub: bool) -> String {
+    let source = source_note(&block.slug);
     format!(
-        "<b>{}</b>\nПодписка {}",
-        esc(name),
+        "<b>{}</b>{source}\nПодписка {}",
+        esc(&block.name),
         if sub {
             "включена"
         } else {
@@ -406,6 +417,7 @@ fn menu(block: &Block, sub: bool, cmd: &str, filter: &Filter, listed: &[&Flat]) 
     buttons.clear();
     for room in rooms {
         let label = match room {
+            FOUR_OR_MORE_ROOMS => "4+ комн.".into(),
             -1 => "Студия".into(),
             0 => "Комнатность не указана".into(),
             v => format!("{v}-комн."),
@@ -418,7 +430,7 @@ fn menu(block: &Block, sub: bool, cmd: &str, filter: &Filter, listed: &[&Flat]) 
         ))
     }
     rows.extend(buttons.chunks(4).map(|v| v.to_vec()));
-    (menu_text(&block.name, sub), json!({"inline_keyboard":rows}))
+    (menu_text(block, sub), json!({"inline_keyboard":rows}))
 }
 pub fn project(
     store: &Store,
@@ -489,6 +501,9 @@ pub fn project(
             row(f, &store.env, now),
             "Price history".into(),
         ];
+        if !f.listing_number.is_empty() {
+            lines.insert(1, format!("Квартира №{}", esc(&f.listing_number)));
+        }
         for pt in f.history() {
             lines.push(format!(
                 "{} {} {}",
@@ -528,7 +543,7 @@ pub fn project(
             format!("No known flats for complex {}", esc(k))
         }
     } else {
-        let mut lines = vec![format!("{} flats in {}", selected.len(), esc(&b.name))];
+        let mut lines = vec![format!("{} flats in {}{}", selected.len(), esc(&b.name), source_note(k))];
         lines.extend(selected.into_iter().map(|f| row(f, &store.env, now)));
         lines.join("\n")
     };

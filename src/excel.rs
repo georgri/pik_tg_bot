@@ -23,7 +23,7 @@ pub fn export(slug: &str, project: &str, flats: &[&Flat]) -> Result<Document> {
     let fractional_rubles = Format::new().set_num_format("#,##0.00");
     let area = Format::new().set_num_format("0.00");
     let percentage = Format::new().set_num_format("+0.0%;-0.0%;0.0%");
-    let columns = [
+    let mut columns = vec![
         ("ID квартиры", 16),
         ("ЖК", 30),
         ("Корпус", 20),
@@ -39,6 +39,11 @@ pub fn export(slug: &str, project: &str, flats: &[&Flat]) -> Result<Document> {
         ("Карточка", 18),
         ("Вид лота", 18),
     ];
+    let partner = slug.starts_with("mrgroup_");
+    if partner {
+        columns[12] = ("Каталог САП", 18);
+        columns.push(("Номер квартиры", 20));
+    }
     for (col, (label, width)) in columns.iter().enumerate() {
         sheet.set_column_width(col as u16, *width)?;
         sheet.write_string_with_format(0, col as u16, *label, &header)?;
@@ -60,9 +65,13 @@ pub fn export(slug: &str, project: &str, flats: &[&Flat]) -> Result<Document> {
                 f.source_id.clone()
             },
         )?;
+        if partner {
+            sheet.write_string(r, 14, &f.listing_number)?;
+        }
         sheet.write_string(r, 1, project)?;
         sheet.write_string(r, 2, &f.bulk_name)?;
         match f.rooms {
+            crate::model::FOUR_OR_MORE_ROOMS => sheet.write_string(r, 3, "4+")?,
             -1 => sheet.write_string(r, 3, "Студия")?,
             0 => sheet.write_string(r, 3, "Не указано")?,
             rooms => sheet.write_number(r, 3, rooms)?,

@@ -151,7 +151,11 @@ fn main() -> Result<()> {
     }
     for source in developers::DEVELOPERS {
         let app = app.clone();
-        periodic(source.code(), 60, move || app.developer(source));
+        let interval = match source {
+            developers::Developer::MrGroup => 3600,
+            _ => 60,
+        };
+        periodic(source.code(), interval, move || app.developer(source));
     }
     let backup_chat: i64 = include_str!("../assets/archive-chat.txt").trim().parse()?;
     let app2 = app.clone();

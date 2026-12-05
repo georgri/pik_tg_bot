@@ -2,6 +2,8 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+pub const FOUR_OR_MORE_ROOMS: i32 = -2;
+
 pub fn stamp(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
@@ -52,6 +54,8 @@ pub struct Flat {
     pub listing_url: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub source_id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub listing_number: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub catalog_term: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]

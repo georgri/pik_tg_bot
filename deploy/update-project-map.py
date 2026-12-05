@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-DEVS = {'pik':'ПИК', 'a101':'А101', 'granel':'Гранель', 'level':'Level Group', 'etalon':'Эталон', 'donstroy':'Донстрой'}
+DEVS = {'pik':'ПИК', 'a101':'А101', 'granel':'Гранель', 'level':'Level Group', 'etalon':'Эталон', 'donstroy':'Донстрой', 'sreda':'Среда', 'mrgroup':'MR Group'}
 
 
 def slug(source, path):
@@ -71,6 +71,16 @@ def granel(path):
                 return obj['geo'].get('latitude'), obj['geo'].get('longitude'), url
 
 
+def mrgroup(url):
+    path = urlsplit(url).path
+    if urlsplit(url).netloc != 'ansap.ru' or not re.fullmatch('/gk/[a-z0-9-]+', path):
+        raise ValueError('invalid САП project URL')
+    html = fetch(url, lambda f: f.read().decode())
+    data = json.JSONDecoder().raw_decode(html.split('window.__ANSAP_DATA__=', 1)[1])[0][path]['data']
+    if data['developer'] == 'MR Group':
+        return data['map']['lat'], data['map']['lng'], url
+
+
 def directory(source, url):
     rows = []
     if source == 'a101':
@@ -89,6 +99,9 @@ def directory(source, url):
             center = tuple(median(a) for a in zip(*pts))
             lat,lon = min(pts,key=lambda p:(p[0]-center[0])**2+(p[1]-center[1])**2)
             rows.append((key,lat,lon))
+    elif source == 'sreda':
+        for p in fetch(url, json.load)['data']:
+            rows.append((slug(source, str(p['id'])), p['latitude'], p['longitude']))
     elif source == 'donstroy':
         for obj in fetch(url,json.load)['objects']:
             path = urlsplit(obj['link']).path.strip('/').split('/')
@@ -140,6 +153,7 @@ def main():
         if not (math.isfinite(lat) and math.isfinite(lon) and 40<=lat<=80 and 19<=lon<180):return
         points[key]={'lat':round(lat,6),'lon':round(lon,6),'source':url}
     directory_urls={'a101':['https://cdn.a101.ru/feeds/yandex/'],
+        'sreda':['https://sreda.ru/api/block/search'],
         'donstroy':['https://donstroy.moscow/api/v1/livingobjects/map_objects_points/'],
         'level':['https://level.ru/projects/','https://level.ru/spb/','https://level.ru/nn/','https://level.ru/company/'],
         'etalon':[f'https://etalongroup.ru/{city}/object/' for city in ('msk','spb','ekb','kzn','nsk','omsk','tmn','khb','kld')]}
@@ -148,9 +162,11 @@ def main():
         JOIN flats f ON f.project=p.key WHERE p.source='granel' GROUP BY f.project"""):
         path=urlsplit(url).path.strip('/').split('/')
         if len(path)==3 and path[0]=='flats' and slug('granel',path[1])==key: gr_paths[key]=path[1]
+    mr_urls = dict(db.execute("""SELECT f.project, json_extract(f.body,'$.listingUrl') FROM projects p
+        JOIN flats f ON f.project=p.key WHERE p.source='mrgroup' GROUP BY f.project"""))
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         jobs={pool.submit(directory,source,url):(None,url) for source,urls in directory_urls.items() for url in urls}
-        for fn, items in [(pik,pik_ids),(granel,gr_paths)]:
+        for fn, items in [(pik,pik_ids),(granel,gr_paths),(mrgroup,mr_urls)]:
             for k, arg in items.items():
                 if k in catalog and k not in points: jobs[pool.submit(fn,arg)]=(k,str(arg))
         for job in concurrent.futures.as_completed(jobs):

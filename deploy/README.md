@@ -14,9 +14,13 @@ sudo journalctl -xefu pik-tg-bot
 
 ### Developer catalogs
 
-The daemon polls the public apartment APIs on granelle.ru, level.ru, newsite.etalongroup.ru
-and donstroy.moscow. Each source starts its next scan 60 seconds after the preceding
-scan finishes. The bot publishes a complete source snapshot in one SQLite transaction.
+The daemon polls the public apartment APIs on granelle.ru, level.ru, newsite.etalongroup.ru,
+donstroy.moscow and sreda.ru. Each source starts its next scan 60 seconds after the preceding
+scan finishes. For MR Group it scans the publicly listed projects on ansap.ru once per hour.
+The MR Group menu, notifications and Excel files name the agency as the price source.
+The link opens the apartment selection for the project. Published inventory status is
+shown as «в каталоге» since the agency does not expose a reservation flag. Lots carry a stable
+agency ID and apartment number. The bot publishes a complete source snapshot in one SQLite transaction.
 Failed scans keep the last published inventory. The first import establishes the
 price history and subsequent imports use the same subscription alerts as PIK and A101.
 
@@ -26,11 +30,11 @@ To check a source independently, use a separate data directory:
 ./pik_tg_bot-app --envtype dev --data /tmp/pik-catalog-check --refresh-catalog etalon
 ```
 
-The other source names are `granel`, `level` and `donstroy`. The built-in project
+The other source names are `granel`, `level`, `donstroy`, `sreda` and `mrgroup`. The built-in project
 directory includes completed projects. Live offers automatically add newly listed projects.
 
 To replay the Telegram menus and verify the corresponding Excel files for every active
-project, populate all four sources in the same dev directory. Build the Rust test
+project, populate the sources to check in the same dev directory. Build the Rust test
 executable with `cargo test --release --no-run` and pass its printed path and the dev
 data directory to `python3 deploy/check-catalog-menu.py`. The replay uses a loopback
 Telegram API and a private copy of the inventory.

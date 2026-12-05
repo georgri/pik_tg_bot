@@ -258,7 +258,7 @@ impl Telegram {
                     .subscriptions()
                     .iter()
                     .any(|e| e.chat_id == chat && e.block_slug == k);
-                let text = view::menu_text(&b.name, sub);
+                let text = view::menu_text(&b, sub);
                 let label = if sub {
                     "Подписка включена"
                 } else {

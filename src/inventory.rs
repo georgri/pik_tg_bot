@@ -368,7 +368,7 @@ impl Inventory {
                     params![
                         k,
                         f.id,
-                        matches!(source, "granel" | "level" | "etalon" | "donstroy"),
+                        crate::developers::DEVELOPERS.iter().any(|d| d.code() == source),
                         !f.source_id.is_empty()
                     ],
                     |r| {

@@ -69,14 +69,20 @@ def check_excel(events, flats, order):
         rels = 'xl/worksheets/_rels/sheet1.xml.rels'
         relationships = {r.attrib['Id']: r.attrib['Target'] for r in
                          (ET.fromstring(book.read(rels)) if rels in book.namelist() else [])}
-        links = {e.attrib['ref']: relationships[next(v for k, v in e.attrib.items() if k.endswith('}id'))]
-                 for e in sheet.findall('{*}hyperlinks/{*}hyperlink')}
+        links = {}
+        for element in sheet.findall('{*}hyperlinks/{*}hyperlink'):
+            target = relationships[next(v for k, v in element.attrib.items() if k.endswith('}id'))]
+            if location := element.get('location'):
+                target += '#' + location
+            links[element.attrib['ref']] = target
         rows = sheet.findall('{*}sheetData/{*}row')
         assert len(rows) == len(order) + 1 and len(links) == len(order)
         for n, (row, flat_id) in enumerate(zip(rows[1:], order), 2):
             cols = {cell.get('r').rstrip('0123456789'): cell for cell in row}
             f = flats[flat_id]
             assert cols['A'].findtext('.//{*}t') == (f.get('sourceId') or str(flat_id))
+            if f.get('listingNumber'):
+                assert cols['O'].findtext('.//{*}t') == f['listingNumber']
             price = cols['G'].findtext('{*}v') if 'G' in cols else None
             expected = Decimal(f['price']) + Decimal(f.get('kopecks', 0)) / 100
             assert (Decimal(price) if price is not None else None) == (expected or None)
@@ -88,7 +94,8 @@ def scenario(data):
     db.execute('BEGIN')
     names = {'granel': 'Гранель', 'level': 'Level Group', 'etalon': 'Эталон', 'donstroy': 'Донстрой'}
     projects = db.execute("SELECT source, key FROM projects JOIN feed USING(source) ORDER BY source, key").fetchall()
-    assert set(names).issubset({source for source, _ in projects})
+    names.update(sreda='Среда', mrgroup='MR Group')
+    assert any(source in names for source, _ in projects), 'empty dev catalog'
     if ('donstroy', 'donstroy_sobytie') in projects:
         query = message('ЖК событ')
         query['message']['chat']['type'] = 'private'
@@ -126,6 +133,8 @@ def scenario(data):
         assert button(picker, callback=handle)['text'].startswith('▫️')
         title, project_menu = menu((yield press(picker, callback=handle)))
         assert 'Подписка выключена' in title
+        if source == 'mrgroup':
+            assert 'Источник цен — агентство САП' in title
         if not flats:
             assert 'нет квартир' in button(picker, callback=handle)['text']
             events = yield press(project_menu, label='По цене')

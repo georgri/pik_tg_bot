@@ -113,10 +113,11 @@ impl Updates {
                 })
             }
             let mut lines = vec![format!(
-                "{}{} {head} {}",
+                "{}{} {head} {}{}",
                 if all { "!!! " } else { "" },
                 indices.len(),
-                view::esc(&p.name)
+                view::esc(&p.name),
+                view::source_note(k)
             )];
             for i in indices {
                 let f = &p.flats[i];

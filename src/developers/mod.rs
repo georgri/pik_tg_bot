@@ -2,6 +2,8 @@ mod donstroy;
 mod etalon;
 mod granel;
 mod level;
+mod mrgroup;
+mod sreda;
 
 use crate::model::{clean, Flat};
 use anyhow::{bail, ensure, Context, Result};
@@ -16,12 +18,16 @@ pub enum Developer {
     Level,
     Etalon,
     Donstroy,
+    Sreda,
+    MrGroup,
 }
-pub const DEVELOPERS: [Developer; 4] = [
+pub const DEVELOPERS: [Developer; 6] = [
     Developer::Granel,
     Developer::Level,
     Developer::Etalon,
     Developer::Donstroy,
+    Developer::Sreda,
+    Developer::MrGroup,
 ];
 impl Developer {
     pub fn code(self) -> &'static str {
@@ -30,6 +36,8 @@ impl Developer {
             Self::Level => "level",
             Self::Etalon => "etalon",
             Self::Donstroy => "donstroy",
+            Self::Sreda => "sreda",
+            Self::MrGroup => "mrgroup",
         }
     }
     pub fn name(self) -> &'static str {
@@ -38,6 +46,8 @@ impl Developer {
             Self::Level => "Level Group",
             Self::Etalon => "Эталон",
             Self::Donstroy => "Донстрой",
+            Self::Sreda => "Среда",
+            Self::MrGroup => "MR Group",
         }
     }
     pub fn project(self, path: &str) -> String {
@@ -60,6 +70,8 @@ impl Developer {
             Self::Level => level::fetch(http),
             Self::Etalon => etalon::fetch(http),
             Self::Donstroy => donstroy::fetch(http),
+            Self::Sreda => sreda::fetch(http),
+            Self::MrGroup => mrgroup::fetch(http),
         }?;
         ensure!(!rows.is_empty(), "empty {} catalog", self.name());
         Ok(rows.into_values().collect())
