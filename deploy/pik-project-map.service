@@ -1,0 +1,12 @@
+[Unit]
+Description=Publish verified apartment project coordinates
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/georgri/go/src/pik_tg_bot
+ExecStart=/usr/bin/python3 deploy/update-project-map.py --data data --output /var/www/site/pik-map/projects.json
+Nice=10
+ProtectSystem=strict
+ReadWritePaths=/var/www/site/pik-map
+PrivateTmp=true
+NoNewPrivileges=true

@@ -64,7 +64,7 @@ pub(crate) fn settlement_quarter(f: &Flat) -> String {
         Ok(d) => format!("{:02}Q{}", d.year() % 100, d.month0() / 3 + 1),
         // The A101 importer sets an empty date only for an explicitly ready building.
         Err(_) if raw.is_empty() && f.block_slug.starts_with("a101_") => "сдан".into(),
-        Err(_) => "срок не указан".into(),
+        Err(_) => "срок н/у".into(),
     }
 }
 pub fn row(f: &Flat, env: &str, now: i64) -> String {
@@ -97,7 +97,7 @@ pub fn row(f: &Flat, env: &str, now: i64) -> String {
         if f.status == "reserve" { "🔒" } else { "" }
     ));
     parts.push(esc(&settlement_quarter(f)));
-    let finish = match f.finish() {
+    let finish = match f.finish_display() {
         "черновая" => "черн",
         "чистовая" => "чист",
         "отделка не указана" => "",
@@ -166,6 +166,114 @@ pub fn list(store: &Store, chat: i64, command: &str) -> Result<String> {
     }
     Ok(out.join("\n"))
 }
+fn subscribed_projects(store: &Store, chat: i64) -> HashSet<String> {
+    store
+        .subscriptions()
+        .into_iter()
+        .filter(|s| s.chat_id == chat)
+        .map(|s| s.block_slug)
+        .collect()
+}
+fn project_button(slug: &str, b: &Block, developer: Option<&str>, subs: &HashSet<String>) -> Value {
+    let status = if subs.contains(slug) { "✅" } else { "▫️" };
+    let mut label = format!("{status} {}", b.name);
+    if let Some(name) = developer {
+        label.push_str(&format!(" · {name}"));
+    }
+    if b.no_listings {
+        label.push_str(" · нет квартир");
+    }
+    json!({"text":label, "callback_data":format!("project|{}", key(slug))})
+}
+pub fn map_url(env: &str) -> String {
+    format!("https://185.157.214.216/pik-map/?bot={}", bot(env))
+}
+fn discovery_buttons(env: &str) -> Vec<Value> {
+    vec![
+        json!({"text":"🔎 Найти ЖК","callback_data":"search"}),
+        json!({"text":"📍 На карте","url":map_url(env)}),
+    ]
+}
+fn words(text: &str) -> String {
+    text.to_lowercase()
+        .replace('ё', "е")
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty() && *s != "жк")
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+pub const SEARCH_TITLE: &str = "Поиск ЖК · ";
+pub fn search(store: &Store, chat: i64, raw: &str, page: usize) -> Result<Reply> {
+    let query = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut rows = Vec::new();
+    let mut heading = "Введите название ЖК или его часть. Например, /search Шагал.".to_string();
+    let terms = words(&query);
+    if query.chars().count() > 160 {
+        heading = "Сократите запрос до 160 знаков.".into();
+    } else if !terms.is_empty() {
+        let groups = store.blocks()?;
+        let aliases = [
+            "пик pik",
+            "а101 а 101 a101 a 101",
+            "гранель granel",
+            "левел level",
+            "эталон etalon",
+            "донстрой donstroy",
+        ];
+        let mut hits = vec![];
+        for ((developer, blocks), alias) in group_names().zip(&groups).zip(aliases) {
+            for (slug, block) in blocks {
+                let name = words(&block.name);
+                let full = format!("{name} {alias} {}", words(slug));
+                if terms.split_whitespace().all(|t| full.contains(t)) {
+                    hits.push((
+                        name != terms,
+                        !name.starts_with(&terms),
+                        block.no_listings,
+                        name,
+                        developer,
+                        slug,
+                        block,
+                    ));
+                }
+            }
+        }
+        hits.sort_by(|a, b| {
+            (&a.0, &a.1, &a.2, &a.3, a.4, a.5).cmp(&(&b.0, &b.1, &b.2, &b.3, b.4, b.5))
+        });
+        let pages = hits.len().div_ceil(12);
+        let page = page.min(pages.saturating_sub(1));
+        heading = format!("<b>{SEARCH_TITLE}{}</b>\n", esc(&query));
+        if hits.is_empty() {
+            heading.push_str("Совпадений нет. Попробуйте часть названия.");
+        } else {
+            heading.push_str(&format!(
+                "Найдено: {} · Страница {} из {pages}",
+                hits.len(),
+                page + 1
+            ));
+            let subs = subscribed_projects(store, chat);
+            for (_, _, _, _, dev, slug, b) in hits.iter().skip(12 * page).take(12) {
+                rows.push(vec![project_button(slug, b, Some(dev), &subs)]);
+            }
+            let mut nav = Vec::new();
+            if page > 0 {
+                nav.push(json!({"text":"‹ Назад","callback_data":format!("find|{}",page-1)}));
+            }
+            if page + 1 < pages {
+                nav.push(json!({"text":"Дальше ›","callback_data":format!("find|{}",page+1)}));
+            }
+            if !nav.is_empty() {
+                rows.push(nav);
+            }
+        }
+    }
+    rows.push(vec![json!({"text":"К списку ЖК","callback_data":"list"})]);
+    Ok(Reply {
+        menu: Some((heading, json!({"inline_keyboard":rows}))),
+        ..Default::default()
+    })
+}
 pub fn picker(store: &Store, chat: i64, page: usize) -> Result<Reply> {
     let groups = store.blocks()?;
     let pages: Vec<_> = group_names()
@@ -180,21 +288,10 @@ pub fn picker(store: &Store, chat: i64, page: usize) -> Result<Reply> {
     }
     let page = page.min(pages.len() - 1);
     let (developer, entries) = pages[page];
-    let subs: HashSet<_> = store
-        .subscriptions()
-        .into_iter()
-        .filter(|s| s.chat_id == chat)
-        .map(|s| s.block_slug)
-        .collect();
-    let mut rows = Vec::new();
+    let subs = subscribed_projects(store, chat);
+    let mut rows = vec![discovery_buttons(&store.env)];
     for (slug, block) in entries {
-        let status = if subs.contains(slug) { "✅" } else { "▫️" };
-        let availability = if block.no_listings {
-            " · нет квартир"
-        } else {
-            ""
-        };
-        rows.push(vec![json!({"text":format!("{status} {}{availability}", block.name),"callback_data":format!("project|{}", key(slug))})]);
+        rows.push(vec![project_button(slug, block, None, &subs)]);
     }
     let mut nav = vec![];
     if page > 0 {
@@ -282,11 +379,14 @@ fn menu(block: &Block, sub: bool, cmd: &str, filter: &Filter, listed: &[&Flat]) 
             ),
         ],
     ];
-    let finishes: BTreeSet<_> = listed.iter().map(|f| f.finish()).collect();
+    let finishes: BTreeSet<_> = listed
+        .iter()
+        .map(|f| (f.finish(), f.finish_display()))
+        .collect();
     let rooms: BTreeSet<_> = listed.iter().map(|f| f.rooms).collect();
     let mut buttons = vec![];
-    for label in finishes {
-        let id = key(label);
+    for (value, label) in finishes {
+        let id = key(value);
         let selected = id == filter.finish;
         buttons.push(button(
             &format!("{}{label}", if selected { "✓ " } else { "" }),

@@ -29,7 +29,7 @@ def key(text):
 def button(markup, label=None, callback=None):
     for row in markup['inline_keyboard']:
         for b in row:
-            if b['text'] == label or b['callback_data'] == callback:
+            if b['text'] == label or (callback is not None and b.get('callback_data') == callback):
                 return b
     raise AssertionError((label, callback, markup))
 
@@ -89,6 +89,23 @@ def scenario(data):
     names = {'granel': 'Гранель', 'level': 'Level Group', 'etalon': 'Эталон', 'donstroy': 'Донстрой'}
     projects = db.execute("SELECT source, key FROM projects JOIN feed USING(source) ORDER BY source, key").fetchall()
     assert set(names).issubset({source for source, _ in projects})
+    if ('donstroy', 'donstroy_sobytie') in projects:
+        query = message('ЖК событ')
+        query['message']['chat']['type'] = 'private'
+        _, matches = menu((yield query))
+        target = 'project|' + key('donstroy_sobytie')
+        assert 'Донстрой' in button(matches, callback=target)['text']
+        _, project_menu = menu((yield press(matches, callback=target)))
+        assert button(project_menu, label='По цене')['callback_data'].startswith('dump|')
+        _, matches = menu((yield message('/search Шагал')))
+        assert button(matches, callback='project|' + key('etalon_msk_shagal'))
+        title, matches = menu((yield message('/list ПИК')))
+        next_page = press(matches, label='Дальше ›')
+        next_page['callback_query']['message']['text'] = re.sub('<[^>]+>', '', title)
+        title, _ = menu((yield next_page))
+        assert 'Страница 2' in title
+        _, m = menu((yield message('/map')))
+        assert m['inline_keyboard'][0][0]['url'].startswith('https://')
     for source, project in projects:
         if source not in names:
             continue
@@ -101,7 +118,7 @@ def scenario(data):
         def project_page():
             _, first = menu((yield message('/list')))
             title, page = menu((yield press(first, label=developer)))
-            while not any(b['callback_data'] == handle for row in page['inline_keyboard'] for b in row):
+            while not any(b.get('callback_data') == handle for row in page['inline_keyboard'] for b in row):
                 title, page = menu((yield press(page, label='Дальше ›')))
                 assert developer in title, project
             return page
@@ -165,6 +182,17 @@ def main():
             nonlocal started
             method = self.path.strip('/')
             body = self.rfile.read(int(self.headers['Content-Length']))
+            # Reproduce Telegram rejecting oversized hyperlink metadata. The
+            # failed chunk must be retried without losing or duplicating flats.
+            if method == 'sendMessage':
+                text = json.loads(body).get('text', '')
+                if 'info_donstroy_sobytie_' in text and sum(len(tag.encode()) for tag in re.findall(r'<a [^>]+>',text)) > 3600:
+                    response = b'{"ok":false,"error_code":400,"description":"Bad Request: ENTITIES_TOO_LONG"}'
+                    self.send_response(400)
+                    self.send_header('Content-Length', str(len(response)))
+                    self.end_headers()
+                    self.wfile.write(response)
+                    return
             result = {'message_id': 7}
             try:
                 if method == 'getUpdates':

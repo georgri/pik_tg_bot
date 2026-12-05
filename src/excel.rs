@@ -87,7 +87,7 @@ pub fn export(slug: &str, project: &str, flats: &[&Flat]) -> Result<Document> {
                 sheet.write_number_with_format(r, 8, f.deviation() / 100., &percentage)?;
             }
         }
-        sheet.write_string(r, 9, f.finish())?;
+        sheet.write_string(r, 9, f.finish_display())?;
         sheet.write_string(r, 10, settlement_quarter(f))?;
         sheet.write_string(r, 11, &f.status)?;
         sheet.write_url_with_text(r, 12, f.listing().as_ref(), "Открыть")?;

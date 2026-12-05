@@ -39,3 +39,15 @@ Telegram API and a private copy of the inventory.
 
 Scheduled catalog collection is disabled. The source investigation is tracked
 in [issue #67](https://github.com/georgri/pik_tg_bot/issues/67).
+
+### Project selection
+
+In a private chat, send a project name or part of it. Groups can use `/search Шагал`.
+The project directory also accepts a query such as `/list парк`. Both the directory
+and `/map` link to the public map. A map pin opens the same Telegram project menu.
+
+On ams3 serve `web/map/` at `https://185.157.214.216/pik-map/` and install the
+`pik-project-map.service` and `.timer` units. Run the service once before enabling
+the timer. The builder reads public project names and verified developer coordinates
+and atomically replaces `projects.json`. Projects without a verified location
+can be selected by name. Leaflet and its clustering plugin are served locally.

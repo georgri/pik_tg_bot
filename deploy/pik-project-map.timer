@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the apartment project map daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -150,6 +150,13 @@ impl Flat {
             _ => "без отделки",
         }
     }
+    pub fn finish_display(&self) -> &str {
+        match self.finish() {
+            "с отделкой" => "отделка",
+            "без отделки" => "б/отделки",
+            value => value,
+        }
+    }
     pub fn deviation(&self) -> f64 {
         if self.price > 0 && self.average_price > 0 && self.area > 0.0 {
             (self.amount() / self.area / self.average_price as f64 - 1.) * 100.

@@ -206,11 +206,26 @@ impl Telegram {
             let m = &cb["message"];
             let chat = m["chat"]["id"].as_i64().context("callback chat")?;
             let data = cb["data"].as_str().unwrap_or("");
-            if data == "list" {
-                return self.reply(chat, command(s, chat, "list", "", "", Filter::default())?);
+            if matches!(data, "list" | "search") {
+                return self.reply(chat, command(s, chat, data, "", "", Filter::default())?);
             }
-            if let Some(page) = data.strip_prefix("list|").and_then(|v| v.parse().ok()) {
-                if let Some((text, markup)) = view::picker(s, chat, page)?.menu {
+            let page = data
+                .split_once('|')
+                .and_then(|(cmd, n)| Some((cmd, n.parse::<usize>().ok()?)));
+            let paged = match page {
+                Some(("list", p)) => Some(view::picker(s, chat, p)?),
+                Some(("find", p)) => {
+                    let query = m["text"]
+                        .as_str()
+                        .and_then(|t| t.lines().next())
+                        .and_then(|t| t.strip_prefix(view::SEARCH_TITLE))
+                        .unwrap_or("");
+                    Some(view::search(s, chat, query, p)?)
+                }
+                _ => None,
+            };
+            if let Some(reply) = paged {
+                if let Some((text, markup)) = reply.menu {
                     if m["reply_markup"] != markup {
                         self.api("editMessageText",&json!({"chat_id":chat,"message_id":m["message_id"],"text":text,"parse_mode":"HTML","reply_markup":markup}))?;
                     }
@@ -260,6 +275,10 @@ impl Telegram {
             return Ok(());
         };
         let Some(line) = text.trim_start().strip_prefix('/') else {
+            if m["chat"]["type"] == "private" && !text.trim().is_empty() {
+                let chat = m["chat"]["id"].as_i64().context("missing chat")?;
+                return self.reply(chat, view::search(s, chat, text, 0)?);
+            }
             return Ok(());
         };
         let (cmd, args) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
@@ -278,6 +297,8 @@ impl Telegram {
             "hello"
                 | "start"
                 | "list"
+                | "search"
+                | "map"
                 | "project"
                 | "dump"
                 | "dumpavg"
@@ -341,6 +362,18 @@ pub fn command(
     };
     if cmd == "hello" {
         return text(format!("Hello, {}!", view::esc(name)));
+    }
+    if cmd == "search" || (cmd == "list" && !args.trim().is_empty()) {
+        return view::search(s, chat, args, 0);
+    }
+    if cmd == "map" {
+        return Ok(Reply {
+            menu: Some((
+                "Карта жилых комплексов".into(),
+                json!({"inline_keyboard":[[{"text":"📍 На карте","url":view::map_url(&s.env)}]]}),
+            )),
+            ..Default::default()
+        });
     }
     if matches!(cmd, "start" | "list") {
         return view::picker(s, chat, 0);

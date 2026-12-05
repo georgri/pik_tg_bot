@@ -69,14 +69,17 @@ fn main() -> Result<()> {
         return check(&store);
     }
     if mode == "--preview" {
-        let (c, a) = param
-            .trim_start_matches('/')
-            .split_once('_')
-            .unwrap_or((param.trim_start_matches('/'), ""));
+        let line = param.trim_start_matches('/');
+        let (c, a) = line
+            .split_once(char::is_whitespace)
+            .or_else(|| line.split_once('_'))
+            .unwrap_or((line, ""));
         ensure!(
             matches!(
                 c,
                 "list"
+                    | "search"
+                    | "map"
                     | "start"
                     | "project"
                     | "dump"

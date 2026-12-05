@@ -103,7 +103,7 @@ fn stored_catalog_menu_sort_and_subscription_roundtrip() {
     let check_picker = |subscribed: bool| {
         let reply = view::picker(&s, 123, usize::MAX).unwrap();
         let (_, keyboard) = reply.menu.unwrap();
-        let button = &keyboard["inline_keyboard"][0][0];
+        let button = &keyboard["inline_keyboard"][1][0];
         assert_eq!(
             button["text"],
             if subscribed {
@@ -355,9 +355,9 @@ fn settlement_quarter_uses_the_developers_calendar_date() {
         ("moskvorechye", "2028-12-31T00:00:00+00:00", "28Q4"),
         ("moskvorechye", "2028-04-01T00:00:00+03:00", "28Q2"),
         ("moskvorechye", "2028-10-01", "28Q4"),
-        ("moskvorechye", "", "срок не указан"),
-        ("moskvorechye", "bad-date", "срок не указан"),
-        ("a101_7", "unknown", "срок не указан"),
+        ("moskvorechye", "", "срок н/у"),
+        ("moskvorechye", "bad-date", "срок н/у"),
+        ("a101_7", "unknown", "срок н/у"),
         ("a101_7", "", "сдан"),
     ] {
         let f = Flat {
@@ -515,4 +515,76 @@ fn telegram_splits_long_listing_urls_before_the_entity_payload_overflows() {
             .sum();
         assert!(bytes <= 7000);
     }
+}
+
+#[test]
+fn search_links_to_projects_across_developers_and_preserves_filters() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let st = Store::open(dir.path().into(), "dev".into())?;
+    for (i, source) in developers::DEVELOPERS.into_iter().enumerate() {
+        let k = source.project("test-name");
+        let f = Flat {
+            id: i as i64 + 1,
+            rooms: 1,
+            area: 40.,
+            price: 10000000,
+            block_name: "Тестовый Ёлочный-парк".into(),
+            block_slug: k.clone(),
+            finish_label: "без отделки".into(),
+            ..Default::default()
+        };
+        st.inventory
+            .publish_developer(source, vec![f], "2026-12-01T10:00:00Z", |_, _, _| {})?;
+    }
+    let (_, keyboard) = view::search(&st, 7, "ЖК елочн ПАРК", 0)?.menu.unwrap();
+    let hits: Vec<_> = keyboard["inline_keyboard"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row[0]["callback_data"].as_str()?.strip_prefix("project|"))
+        .collect();
+    assert_eq!(hits.len(), 4);
+    let k = developers::Developer::Donstroy.project("test-name");
+    st.subscribe(7, &k, true)?;
+    let (_, keyboard) = telegram::command(&st, 7, "list", "парк Донстрой", "", Filter::default())?
+        .menu
+        .unwrap();
+    assert_eq!(
+        keyboard["inline_keyboard"][0][0]["callback_data"],
+        format!("project|{}", view::key(&k))
+    );
+    assert!(keyboard["inline_keyboard"][0][0]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("✅"));
+    let empty = view::search(&st, 7, "<нет такого>", 0)?.menu.unwrap().0;
+    assert!(empty.contains("Совпадений нет") && empty.contains("&lt;нет такого&gt;"));
+    let r = telegram::command(
+        &st,
+        7,
+        "dump",
+        &k,
+        "",
+        Filter {
+            rooms: "1".into(),
+            finish: view::key("без отделки"),
+        },
+    )?;
+    assert!(r.text.contains("б/отделки") && r.text.contains("срок н/у"));
+    assert_eq!(
+        r.menu.unwrap().1["inline_keyboard"][2][0]["text"],
+        "✓ б/отделки"
+    );
+    assert_eq!(
+        Flat {
+            finish_label: "с отделкой".into(),
+            ..Default::default()
+        }
+        .finish_display(),
+        "отделка"
+    );
+    let (page, buttons) = view::search(&st, 7, "ПИК", 1)?.menu.unwrap();
+    assert!(page.contains("Страница 2"));
+    assert!(buttons["inline_keyboard"].to_string().contains("find|0"));
+    Ok(())
 }
