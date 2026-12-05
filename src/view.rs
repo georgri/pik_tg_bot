@@ -263,12 +263,15 @@ fn menu(block: &Block, sub: bool, cmd: &str, filter: &Filter, listed: &[&Flat]) 
     let mut rows = vec![
         vec![
             button("К списку ЖК", "list".into()),
-            button("/dump", data("dump", &filter.rooms, &filter.finish)),
-            button("/dumpavg", data("dumpavg", &filter.rooms, &filter.finish)),
+            button("По цене", data("dump", &filter.rooms, &filter.finish)),
+            button(
+                "По отклонению от средней",
+                data("dumpavg", &filter.rooms, &filter.finish),
+            ),
         ],
         vec![
-            button("/sub", format!("sub|{k}")),
-            button("/unsub", format!("unsub|{k}")),
+            button("Подписаться", format!("sub|{k}")),
+            button("Отписаться", format!("unsub|{k}")),
             button(
                 "Скачать Excel",
                 data(

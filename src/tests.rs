@@ -496,3 +496,23 @@ fn developer_snapshots_keep_exact_history_and_only_publish_complete_updates() ->
     }
     Ok(())
 }
+
+#[test]
+fn telegram_splits_long_listing_urls_before_the_entity_payload_overflows() {
+    let line = format!(
+        "<a href=\"https://donstroy.moscow/{}\">студия</a> <a href=\"https://t.me/{}\">info</a>",
+        "p".repeat(90),
+        "a".repeat(70)
+    );
+    let input = vec![line; 217].join("\n");
+    let chunks = telegram::split(&input);
+    assert_eq!(chunks.join("\n"), input);
+    for chunk in chunks {
+        let bytes: usize = chunk
+            .split("<a ")
+            .skip(1)
+            .map(|s| 4 + s.find('>').unwrap() + 16)
+            .sum();
+        assert!(bytes <= 7000);
+    }
+}

@@ -111,11 +111,11 @@ def scenario(data):
         assert 'Подписка выключена' in title
         if not flats:
             assert 'нет квартир' in button(picker, callback=handle)['text']
-            events = yield press(project_menu, label='/dump')
+            events = yield press(project_menu, label='По цене')
             assert any('No known flats' in v.get('text', '') for _, v in events if isinstance(v, dict))
             check_excel((yield press(project_menu, label='Скачать Excel')), flats, [])
             continue
-        yield press(project_menu, label='/sub')
+        yield press(project_menu, label='Подписаться')
         picker = yield from project_page()
         assert button(picker, callback=handle)['text'].startswith('✅')
         title, project_menu = menu((yield press(picker, callback=handle)))
@@ -137,15 +137,15 @@ def scenario(data):
         filtered_ids = dump(filtered, project)
         assert set(filtered_ids) == expected
         _, filters = menu(filtered)
-        sorted_events = yield press(filters, label='/dumpavg')
+        sorted_events = yield press(filters, label='По отклонению от средней')
         sorted_ids = dump(sorted_events, project)
         assert set(sorted_ids) == expected
         _, filters = menu(sorted_events)
         check_excel((yield press(filters, label='Скачать Excel')), flats, sorted_ids)
-        assert set(dump((yield press(filters, label='/dump')), project)) == expected
+        assert set(dump((yield press(filters, label='По цене')), project)) == expected
         info = yield message(f'/start info_{project}_{order[0]}')
         assert any('Price history' in v.get('text','') for _,v in info if isinstance(v,dict))
-        yield press(project_menu, label='/unsub')
+        yield press(project_menu, label='Отписаться')
         picker = yield from project_page()
         assert button(picker, callback=handle)['text'].startswith('▫️')
         print(f'{project}: {len(order)} total, {len(expected)} filtered, menus, history, subscription and both Excel files OK', flush=True)
