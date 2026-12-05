@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-DEVS = {'pik':'ПИК', 'a101':'А101', 'granel':'Гранель', 'level':'Level Group', 'etalon':'Эталон', 'donstroy':'Донстрой', 'sreda':'Среда', 'mrgroup':'MR Group'}
+DEVS = {'pik':'ПИК', 'a101':'А101', 'granel':'Гранель', 'level':'Level Group', 'etalon':'Эталон', 'donstroy':'Донстрой', 'sreda':'Среда', 'mrgroup':'MR Group', 'samolet':'Самолёт'}
 
 
 def slug(source, path):
@@ -71,13 +71,13 @@ def granel(path):
                 return obj['geo'].get('latitude'), obj['geo'].get('longitude'), url
 
 
-def mrgroup(url):
+def agency_point(url):
     path = urlsplit(url).path
     if urlsplit(url).netloc != 'ansap.ru' or not re.fullmatch('/gk/[a-z0-9-]+', path):
         raise ValueError('invalid САП project URL')
     html = fetch(url, lambda f: f.read().decode())
     data = json.JSONDecoder().raw_decode(html.split('window.__ANSAP_DATA__=', 1)[1])[0][path]['data']
-    if data['developer'] == 'MR Group':
+    if data['developer'] in ('MR Group', 'ГК Самолет. Москва'):
         return data['map']['lat'], data['map']['lng'], url
 
 
@@ -162,11 +162,13 @@ def main():
         JOIN flats f ON f.project=p.key WHERE p.source='granel' GROUP BY f.project"""):
         path=urlsplit(url).path.strip('/').split('/')
         if len(path)==3 and path[0]=='flats' and slug('granel',path[1])==key: gr_paths[key]=path[1]
-    mr_urls = dict(db.execute("""SELECT f.project, json_extract(f.body,'$.listingUrl') FROM projects p
-        JOIN flats f ON f.project=p.key WHERE p.source='mrgroup' GROUP BY f.project"""))
+    agency_urls = dict(db.execute("""SELECT f.project,
+        COALESCE(json_extract(f.body,'$.catalogUrl'),json_extract(f.body,'$.listingUrl'))
+        FROM projects p JOIN flats f ON f.project=p.key
+        WHERE p.source IN ('mrgroup','samolet') GROUP BY f.project"""))
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         jobs={pool.submit(directory,source,url):(None,url) for source,urls in directory_urls.items() for url in urls}
-        for fn, items in [(pik,pik_ids),(granel,gr_paths),(mrgroup,mr_urls)]:
+        for fn, items in [(pik,pik_ids),(granel,gr_paths),(agency_point,agency_urls)]:
             for k, arg in items.items():
                 if k in catalog and k not in points: jobs[pool.submit(fn,arg)]=(k,str(arg))
         for job in concurrent.futures.as_completed(jobs):

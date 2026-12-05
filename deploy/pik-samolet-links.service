@@ -1,0 +1,14 @@
+[Unit]
+Description=Publish Moscow apartment links from the official Samolet sitemap
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+ExecStart=/usr/local/libexec/pik-samolet-links /var/lib/pik-samolet/links.json
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/pik-samolet

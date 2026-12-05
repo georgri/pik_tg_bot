@@ -57,6 +57,8 @@ pub struct Flat {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub listing_number: String,
     #[serde(skip_serializing_if = "String::is_empty")]
+    pub catalog_url: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub catalog_term: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub is_apartment: bool,

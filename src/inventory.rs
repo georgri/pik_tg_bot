@@ -300,7 +300,7 @@ impl Inventory {
         observed: &str,
         mut on_change: impl FnMut(&str, &Project, Changes),
     ) -> Result<()> {
-        ensure!(!rows.is_empty(), "empty catalog");
+        ensure!(source == Developer::Samolet || !rows.is_empty(), "empty catalog");
         let archive: Vec<(&str, &str, &str)> =
             serde_json::from_str(include_str!("../assets/developer-projects.json"))?;
         let mut groups = BTreeMap::<String, Vec<Flat>>::new();

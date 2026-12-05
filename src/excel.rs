@@ -39,9 +39,12 @@ pub fn export(slug: &str, project: &str, flats: &[&Flat]) -> Result<Document> {
         ("Карточка", 18),
         ("Вид лота", 18),
     ];
-    let partner = slug.starts_with("mrgroup_");
+    let samolet = slug.starts_with("samolet_");
+    let partner = samolet || slug.starts_with("mrgroup_");
     if partner {
-        columns[12] = ("Каталог САП", 18);
+        columns[0].0 = "ID САП";
+        columns[6].0 = "Цена САП, ₽";
+        columns[12] = (if samolet { "Карточка Самолёта" } else { "Каталог САП" }, 22);
         columns.push(("Номер квартиры", 20));
     }
     for (col, (label, width)) in columns.iter().enumerate() {

@@ -152,7 +152,7 @@ fn main() -> Result<()> {
     for source in developers::DEVELOPERS {
         let app = app.clone();
         let interval = match source {
-            developers::Developer::MrGroup => 3600,
+            developers::Developer::MrGroup | developers::Developer::Samolet => 3600,
             _ => 60,
         };
         periodic(source.code(), interval, move || app.developer(source));

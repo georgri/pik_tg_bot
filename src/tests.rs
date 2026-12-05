@@ -462,9 +462,9 @@ fn developer_snapshots_keep_exact_history_and_only_publish_complete_updates() ->
         assert!(db
             .publish_developer(source, second.clone(), times[1], |_, _, _| {})
             .is_err());
-        assert!(db
-            .publish_developer(source, vec![], times[3], |_, _, _| {})
-            .is_err());
+        if source != developers::Developer::Samolet {
+            assert!(db.publish_developer(source, vec![], times[3], |_, _, _| {}).is_err());
+        }
         let mut bad = second;
         bad[1].source_id = "another-offer".into();
         assert!(db
@@ -493,6 +493,11 @@ fn developer_snapshots_keep_exact_history_and_only_publish_complete_updates() ->
         assert_eq!(db.detail(&k, 12, now)?.unwrap().0.updated, times[1]);
         let hidden = telegram::command(&st, 1, "dump", &k, "", Filter::default())?.text;
         assert!(hidden.contains("цена по запросу"));
+        if source == developers::Developer::Samolet {
+            db.publish_developer(source, vec![], "2026-12-01T10:04:00Z", |_, _, _| {})?;
+            assert!(db.listed(&k, now)?.is_empty());
+            assert_eq!(db.detail(&k, 11, now)?.unwrap().0.history().len(), 3);
+        }
     }
     Ok(())
 }

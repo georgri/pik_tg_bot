@@ -231,6 +231,7 @@ pub fn search(store: &Store, chat: i64, raw: &str, page: usize) -> Result<Reply>
             "донстрой donstroy",
             "среда sreda",
             "мр групп mr group mrgroup",
+            "самолет samolet",
         ];
         let mut hits = vec![];
         for ((developer, blocks), alias) in group_names().zip(&groups).zip(aliases) {
@@ -355,7 +356,9 @@ pub struct Reply {
     pub pin: bool,
 }
 pub fn source_note(project: &str) -> &'static str {
-    if project.starts_with("mrgroup_") {
+    if project.starts_with("samolet_") {
+        "\nЦены САП · только квартиры с подтверждённой ссылкой Самолёта"
+    } else if project.starts_with("mrgroup_") {
         "\nИсточник цен — агентство САП"
     } else {
         ""

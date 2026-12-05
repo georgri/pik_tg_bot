@@ -2,7 +2,7 @@ mod donstroy;
 mod etalon;
 mod granel;
 mod level;
-mod mrgroup;
+mod ansap;
 mod sreda;
 
 use crate::model::{clean, Flat};
@@ -20,14 +20,16 @@ pub enum Developer {
     Donstroy,
     Sreda,
     MrGroup,
+    Samolet,
 }
-pub const DEVELOPERS: [Developer; 6] = [
+pub const DEVELOPERS: [Developer; 7] = [
     Developer::Granel,
     Developer::Level,
     Developer::Etalon,
     Developer::Donstroy,
     Developer::Sreda,
     Developer::MrGroup,
+    Developer::Samolet,
 ];
 impl Developer {
     pub fn code(self) -> &'static str {
@@ -38,6 +40,7 @@ impl Developer {
             Self::Donstroy => "donstroy",
             Self::Sreda => "sreda",
             Self::MrGroup => "mrgroup",
+            Self::Samolet => "samolet",
         }
     }
     pub fn name(self) -> &'static str {
@@ -48,6 +51,7 @@ impl Developer {
             Self::Donstroy => "Донстрой",
             Self::Sreda => "Среда",
             Self::MrGroup => "MR Group",
+            Self::Samolet => "Самолёт",
         }
     }
     pub fn project(self, path: &str) -> String {
@@ -71,9 +75,9 @@ impl Developer {
             Self::Etalon => etalon::fetch(http),
             Self::Donstroy => donstroy::fetch(http),
             Self::Sreda => sreda::fetch(http),
-            Self::MrGroup => mrgroup::fetch(http),
+            Self::MrGroup | Self::Samolet => ansap::fetch(http, self),
         }?;
-        ensure!(!rows.is_empty(), "empty {} catalog", self.name());
+        ensure!(self == Self::Samolet || !rows.is_empty(), "empty {} catalog", self.name());
         Ok(rows.into_values().collect())
     }
 }

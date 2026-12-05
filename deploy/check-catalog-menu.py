@@ -94,7 +94,7 @@ def scenario(data):
     db.execute('BEGIN')
     names = {'granel': 'Гранель', 'level': 'Level Group', 'etalon': 'Эталон', 'donstroy': 'Донстрой'}
     projects = db.execute("SELECT source, key FROM projects JOIN feed USING(source) ORDER BY source, key").fetchall()
-    names.update(sreda='Среда', mrgroup='MR Group')
+    names.update(sreda='Среда', mrgroup='MR Group', samolet='Самолёт')
     assert any(source in names for source, _ in projects), 'empty dev catalog'
     if ('donstroy', 'donstroy_sobytie') in projects:
         query = message('ЖК событ')
@@ -135,6 +135,10 @@ def scenario(data):
         assert 'Подписка выключена' in title
         if source == 'mrgroup':
             assert 'Источник цен — агентство САП' in title
+        elif source == 'samolet':
+            assert 'Цены САП' in title
+            assert all(f['listingUrl'].startswith('https://samolet.ru/project/')
+                       and f['listingUrl'].endswith(f'/flats/{i}/') for i, f in flats.items())
         if not flats:
             assert 'нет квартир' in button(picker, callback=handle)['text']
             events = yield press(project_menu, label='По цене')

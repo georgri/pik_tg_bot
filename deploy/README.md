@@ -41,8 +41,20 @@ Telegram API and a private copy of the inventory.
 
 ### Samolet
 
-Scheduled catalog collection is disabled. The source investigation is tracked
-in [issue #67](https://github.com/georgri/pik_tg_bot/issues/67).
+The bot polls the public САП Moscow inventory hourly. It publishes only apartments
+identified in an official Samolet response whose exact official URL is still in the
+Moscow sitemap. The checked-in reference list contains identity fields from the
+official apartment catalog. Prices always come from САП. Matching requires the project,
+building, section, unit number, floor and area. Ambiguous offers are omitted. An
+unchanged price keeps its previous history point, and a sold matching unit leaves
+the current selection when it disappears from a complete source snapshot.
+
+On the Russian server the `pik-samolet-links` timer runs the `samolet-links`
+binary hourly to read `https://samolet.ru/sitemap-base.xml` and atomically publish
+`/var/lib/pik-samolet/links.json`. Serve that file at `/pik-samolet/links.json`
+over HTTPS with the same ams3-only access rules as the existing catalog location.
+A failed or stale mirror keeps the last successful bot snapshot.
+The full official price source is tracked in [issue #67](https://github.com/georgri/pik_tg_bot/issues/67).
 
 ### Project selection
 

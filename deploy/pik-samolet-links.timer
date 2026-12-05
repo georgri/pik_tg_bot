@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh official Samolet apartment links hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target
