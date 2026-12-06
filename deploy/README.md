@@ -15,7 +15,7 @@ sudo journalctl -xefu pik-tg-bot
 ### Developer catalogs
 
 The daemon polls the public apartment APIs on granelle.ru, level.ru, newsite.etalongroup.ru,
-donstroy.moscow and sreda.ru. Each source starts its next scan 60 seconds after the preceding
+donstroy.moscow, sreda.ru, sezar-group.ru, stone.ru and realty.vespermoscow.com. Each source starts its next scan 60 seconds after the preceding
 scan finishes. MR Group uses the official catalog published by the trusted browser collector
 described below. Lots carry a stable
 agency ID and apartment number. The bot publishes a complete source snapshot in one SQLite transaction.
@@ -28,7 +28,8 @@ To check a source independently, use a separate data directory:
 ./pik_tg_bot-app --envtype dev --data /tmp/pik-catalog-check --refresh-catalog etalon
 ```
 
-The other source names are `granel`, `level`, `donstroy`, `sreda` and `mrgroup`. The built-in project
+The other source names are `granel`, `level`, `donstroy`, `sreda`, `mrgroup`, `samolet`,
+`sezar`, `stone` and `vesper`. The built-in project
 directory includes completed projects. Live offers automatically add newly listed projects.
 
 To replay the Telegram menus and verify the corresponding Excel files for every active
@@ -36,6 +37,14 @@ project, populate the sources to check in the same dev directory. Build the Rust
 executable with `cargo test --release --no-run` and pass its printed path and the dev
 data directory to `python3 deploy/check-catalog-menu.py`. The replay uses a loopback
 Telegram API and a private copy of the inventory.
+
+### Sezar Group, STONE and Vesper
+
+Sezar uses the paginated `/api/flats/` catalog and the public lot article for the card URL.
+STONE uses `/api/lots` with `filter[direction]=2` and `filter[status]=1` for residential lots on sale.
+Both track history by the published lot UUID. Vesper loads open project IDs from `getProjects`
+and passes them to the paginated `getObjects` endpoint. Its history follows `ob_id`. Telegram and Excel
+link to the plan supplied for each available apartment, serviced apartment or penthouse.
 
 ### Samolet
 

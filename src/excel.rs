@@ -41,8 +41,15 @@ pub fn export(slug: &str, project: &str, flats: &[&Flat]) -> Result<Document> {
     ];
     let samolet = slug.starts_with("samolet_");
     let mrgroup = slug.starts_with("mrgroup_");
+    let vesper = slug.starts_with("vesper_");
+    let has_flat_numbers = samolet || mrgroup || vesper
+        || slug.starts_with("stone_") || slug.starts_with("sezar_");
     if samolet || mrgroup {
         columns[12] = (if samolet { "Карточка Самолёта" } else { "Карточка MR Group" }, 22);
+    } else if vesper {
+        columns[12] = ("Планировка квартиры", 24);
+    }
+    if has_flat_numbers {
         columns.push(("Номер квартиры", 20));
     }
     for (col, (label, width)) in columns.iter().enumerate() {
@@ -66,7 +73,7 @@ pub fn export(slug: &str, project: &str, flats: &[&Flat]) -> Result<Document> {
                 f.source_id.clone()
             },
         )?;
-        if samolet || mrgroup {
+        if has_flat_numbers {
             sheet.write_string(r, 14, &f.listing_number)?;
         }
         sheet.write_string(r, 1, project)?;

@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-DEVS = {'pik':'ПИК', 'a101':'А101', 'granel':'Гранель', 'level':'Level Group', 'etalon':'Эталон', 'donstroy':'Донстрой', 'sreda':'Среда', 'mrgroup':'MR Group', 'samolet':'Самолёт'}
+DEVS = {'pik':'ПИК', 'a101':'А101', 'granel':'Гранель', 'level':'Level Group', 'etalon':'Эталон', 'donstroy':'Донстрой', 'sreda':'Среда', 'mrgroup':'MR Group', 'samolet':'Самолёт', 'sezar':'Сезар Групп', 'stone':'STONE', 'vesper':'Vesper'}
 
 
 def slug(source, path):
@@ -99,6 +99,11 @@ def directory(source, url):
             center = tuple(median(a) for a in zip(*pts))
             lat,lon = min(pts,key=lambda p:(p[0]-center[0])**2+(p[1]-center[1])**2)
             rows.append((key,lat,lon))
+    elif source == 'stone':
+        for project in fetch(url, json.load):
+            geo = project.get('geo') or {}
+            if project.get('strapi_slug') and geo.get('lat') and geo.get('long'):
+                rows.append((slug(source, project['strapi_slug']), geo['lat'], geo['long']))
     elif source == 'sreda':
         for p in fetch(url, json.load)['data']:
             rows.append((slug(source, str(p['id'])), p['latitude'], p['longitude']))
@@ -114,6 +119,10 @@ def directory(source, url):
         for obj in a:
             if not isinstance(obj,dict):
                 continue
+            if source=='sezar' and {'slug','coords','flat_count','name'} <= obj.keys():
+                coords = a[obj['coords']]
+                if isinstance(coords, str) and coords.count(',') == 1:
+                    rows.append((slug(source, a[obj['slug']]), *coords.split(',')))
             if source=='level' and {'coords','slug','name','city','metro'} <= obj.keys():
                 coords = a[obj['coords']]
                 if isinstance(coords,str) and coords.count(',')==1:
@@ -154,6 +163,8 @@ def main():
         points[key]={'lat':round(lat,6),'lon':round(lon,6),'source':url}
     directory_urls={'a101':['https://cdn.a101.ru/feeds/yandex/'],
         'sreda':['https://sreda.ru/api/block/search'],
+        'sezar':['https://sezar-group.ru/flats'],
+        'stone':['https://stone.ru/api/projects'],
         'donstroy':['https://donstroy.moscow/api/v1/livingobjects/map_objects_points/'],
         'level':['https://level.ru/projects/','https://level.ru/spb/','https://level.ru/nn/','https://level.ru/company/'],
         'etalon':[f'https://etalongroup.ru/{city}/object/' for city in ('msk','spb','ekb','kzn','nsk','omsk','tmn','khb','kld')]}

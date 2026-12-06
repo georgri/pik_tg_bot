@@ -94,7 +94,7 @@ def scenario(data):
     db.execute('BEGIN')
     names = {'granel': 'Гранель', 'level': 'Level Group', 'etalon': 'Эталон', 'donstroy': 'Донстрой'}
     projects = db.execute("SELECT source, key FROM projects JOIN feed USING(source) ORDER BY source, key").fetchall()
-    names.update(sreda='Среда', mrgroup='MR Group', samolet='Самолёт')
+    names.update(sreda='Среда', mrgroup='MR Group', samolet='Самолёт', sezar='Сезар Групп', stone='STONE', vesper='Vesper')
     assert any(source in names for source, _ in projects), 'empty dev catalog'
     if ('donstroy', 'donstroy_sobytie') in projects:
         query = message('ЖК событ')
@@ -139,6 +139,8 @@ def scenario(data):
             assert 'Цены САП' in title
             assert all(f['listingUrl'].startswith('https://samolet.ru/project/')
                        and f['listingUrl'].endswith(f'/flats/{i}/') for i, f in flats.items())
+        if source == 'vesper':
+            assert 'планировку' in title
         if not flats:
             assert 'нет квартир' in button(picker, callback=handle)['text']
             events = yield press(project_menu, label='По цене')

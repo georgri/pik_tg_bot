@@ -6,6 +6,9 @@ mod ansap;
 mod sreda;
 mod samolet;
 mod mrgroup;
+mod sezar;
+mod stone;
+mod vesper;
 
 use crate::model::{clean, Flat};
 use anyhow::{bail, ensure, Context, Result};
@@ -23,8 +26,11 @@ pub enum Developer {
     Sreda,
     MrGroup,
     Samolet,
+    Sezar,
+    Stone,
+    Vesper,
 }
-pub const DEVELOPERS: [Developer; 7] = [
+pub const DEVELOPERS: [Developer; 10] = [
     Developer::Granel,
     Developer::Level,
     Developer::Etalon,
@@ -32,6 +38,9 @@ pub const DEVELOPERS: [Developer; 7] = [
     Developer::Sreda,
     Developer::MrGroup,
     Developer::Samolet,
+    Developer::Sezar,
+    Developer::Stone,
+    Developer::Vesper,
 ];
 impl Developer {
     pub fn code(self) -> &'static str {
@@ -43,6 +52,9 @@ impl Developer {
             Self::Sreda => "sreda",
             Self::MrGroup => "mrgroup",
             Self::Samolet => "samolet",
+            Self::Sezar => "sezar",
+            Self::Stone => "stone",
+            Self::Vesper => "vesper",
         }
     }
     pub fn name(self) -> &'static str {
@@ -54,6 +66,9 @@ impl Developer {
             Self::Sreda => "Среда",
             Self::MrGroup => "MR Group",
             Self::Samolet => "Самолёт",
+            Self::Sezar => "Сезар Групп",
+            Self::Stone => "STONE",
+            Self::Vesper => "Vesper",
         }
     }
     pub fn project(self, path: &str) -> String {
@@ -79,6 +94,9 @@ impl Developer {
             Self::Sreda => sreda::fetch(http),
             Self::MrGroup => mrgroup::fetch(http),
             Self::Samolet => samolet::fetch(http),
+            Self::Sezar => sezar::fetch(http),
+            Self::Stone => stone::fetch(http),
+            Self::Vesper => vesper::fetch(http),
         }?;
         ensure!(self == Self::Samolet || !rows.is_empty(), "empty {} catalog", self.name());
         Ok(rows.into_values().collect())
@@ -214,4 +232,73 @@ fn listing(host: &str, raw: &str) -> Result<reqwest::Url> {
         "invalid listing link"
     );
     Ok(url)
+}
+
+/// A changing total, missing page or repeated lot must never replace a complete snapshot.
+fn catalog_pages<T>(
+    mut fetch_page: impl FnMut(usize, usize) -> Result<(usize, Vec<T>)>,
+    mut flat: impl FnMut(T) -> Result<Option<Flat>>,
+) -> Result<Rows> {
+    let mut rows = Rows::new();
+    let mut expected = None;
+    let mut offset = 0;
+    for page in 1.. {
+        let (total, offers) =
+            fetch_page(page, offset).with_context(|| format!("catalog page {page}"))?;
+        ensure!(
+            *expected.get_or_insert(total) == total && !offers.is_empty(),
+            "incomplete catalog on page {page}"
+        );
+        offset += offers.len();
+        ensure!(offset <= total, "catalog exceeds advertised total {total}");
+        for offer in offers {
+            if let Some(f) = flat(offer)? {
+                ensure!(!rows.contains_key(&f.id), "repeated catalog offer {}", f.id);
+                insert(&mut rows, f)?;
+            }
+        }
+        if offset == total {
+            return Ok(rows);
+        }
+    }
+    unreachable!()
+}
+
+fn path_segment(value: &str) -> Result<&str> {
+    ensure!(
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')),
+        "invalid catalog identifier {value:?}"
+    );
+    Ok(value)
+}
+
+#[cfg(test)]
+mod pagination_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_partial_snapshots_and_repeated_lots() {
+        let as_flat = |id| {
+            Ok(Some(Flat {
+                id,
+                area: 40.,
+                block_name: "ЖК".into(),
+                ..Flat::default()
+            }))
+        };
+        for second in [(2, vec![]), (3, vec![2]), (2, vec![1])] {
+            assert!(catalog_pages(
+                |page, _| Ok(if page == 1 {
+                    (2, vec![1])
+                } else {
+                    second.clone()
+                }),
+                as_flat
+            )
+            .is_err());
+        }
+    }
 }
