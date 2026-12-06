@@ -46,10 +46,10 @@ collector at `/var/lib/pik-samolet/catalog.json`. All free Moscow apartments com
 `https://samolet.ru/backend/api/v3/flats/`, with their official card links, prices, areas,
 floors and project IDs. The old `ansap` Samolet feed is no longer used.
 
-The site is protected by QRATOR. A real Yandex Browser 26.11 runs headless under Xvfb with
-CDP on `127.0.0.1:9334` (`yb-samolet.service`, `deploy/start-yb.sh`). It must be launched
-without automation flags, so `navigator.webdriver` stays false; a Playwright-launched
-browser is rejected by the challenge. Every 25 minutes `samolet-collect.timer` runs
+The site is protected by QRATOR. A real Yandex Browser 26.11 runs headless with CDP on `127.0.0.1:9334`
+(`yb-samolet.service`, `deploy/start-yb.sh`). It must be launched without automation flags,
+so `navigator.webdriver` stays false, and with an explicit Yandex user agent: `--headless=new`
+otherwise reports `HeadlessChrome`, which QRATOR rejects. Xvfb is not required. Every 25 minutes `samolet-collect.timer` runs
 `deploy/samolet-collect.mjs`, refreshes the session through CDP, pages through the API and
 atomically replaces `/var/lib/pik-samolet/catalog.json`. The bot reads that file directly,
 so neither nginx nor a second host is required. A snapshot older than three hours,

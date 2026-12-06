@@ -5,7 +5,6 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-Environment=DISPLAY=:99
 ExecStart=/opt/samolet/start-yb.sh
 Restart=always
 RestartSec=3
