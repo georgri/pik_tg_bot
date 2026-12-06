@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect the official MR Group catalog every 25 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=25min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

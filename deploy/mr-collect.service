@@ -1,0 +1,8 @@
+[Unit]
+Description=Collect the official MR Group apartment catalog
+After=network-online.target mr-browser.service
+Wants=network-online.target mr-browser.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/node/bin/node /opt/mr/collect.mjs

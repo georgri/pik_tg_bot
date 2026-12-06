@@ -359,7 +359,7 @@ pub fn source_note(project: &str) -> &'static str {
     if project.starts_with("samolet_") {
         "\nЦены с официального сайта Самолёта"
     } else if project.starts_with("mrgroup_") {
-        "\nИсточник цен — агентство САП"
+        "\nЦены с официального сайта MR Group"
     } else {
         ""
     }

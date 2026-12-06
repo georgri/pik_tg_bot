@@ -16,10 +16,8 @@ sudo journalctl -xefu pik-tg-bot
 
 The daemon polls the public apartment APIs on granelle.ru, level.ru, newsite.etalongroup.ru,
 donstroy.moscow and sreda.ru. Each source starts its next scan 60 seconds after the preceding
-scan finishes. For MR Group it scans the publicly listed projects on ansap.ru once per hour.
-The MR Group menu, notifications and Excel files name the agency as the price source.
-The link opens the apartment selection for the project. Published inventory status is
-shown as «в каталоге» since the agency does not expose a reservation flag. Lots carry a stable
+scan finishes. MR Group uses the official catalog published by the trusted browser collector
+described below. Lots carry a stable
 agency ID and apartment number. The bot publishes a complete source snapshot in one SQLite transaction.
 Failed scans keep the last published inventory. The first import establishes the
 price history and subsequent imports use the same subscription alerts as PIK and A101.
@@ -57,6 +55,22 @@ incomplete or containing duplicate IDs is rejected, and the bot keeps the last g
 inventory. The Russian server's browser and collector were used during bring-up and are
 disabled; the legacy `pik-samolet-links` sitemap mirror may stay there but is no longer
 used for prices.
+
+### MR Group
+
+The bot reads the official MR Group catalog from `/var/lib/pik-samolet/mrgroup.json` on the bot
+host. Apartments come from `https://www.mr-group.ru/api/realty/objects?category=flats` with their
+unique card links `https://www.mr-group.ru/catalog/apartments/<code>/`, the effective discounted
+price (the base price is kept in `old_price`), area, rooms, floor, building and project.
+
+Servicepipe protects the site and only allows a real desktop browser; after one manual captcha it
+remembers the device. A headed Yandex Browser runs under Xvfb on the collector host with CDP on
+`127.0.0.1:9342` (`mr-browser.service`, `deploy/start-mr.sh`). The first visit, and any new
+Servicepipe captcha, is solved once through x11vnc on display `:95`; afterwards the browser runs
+unattended. Every 25 minutes `mr-collect.timer` runs `deploy/mr-collect.mjs`, which pages through
+the API in six `limit=1000` requests, atomically replaces `/opt/mr/mrgroup.json`, and copies it to
+the bot host. A snapshot older than three hours, incomplete, or containing duplicate IDs is
+rejected, and the bot keeps the last good inventory.
 
 ### Project selection
 
