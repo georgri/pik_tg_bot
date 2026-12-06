@@ -64,12 +64,12 @@ unique card links `https://www.mr-group.ru/catalog/apartments/<code>/`, the effe
 price (the base price is kept in `old_price`), area, rooms, floor, building and project.
 
 Servicepipe protects the site and only allows a real desktop browser; after one manual captcha it
-remembers the device. A headed Yandex Browser runs under Xvfb on the collector host with CDP on
-`127.0.0.1:9342` (`mr-browser.service`, `deploy/start-mr.sh`). The first visit, and any new
-Servicepipe captcha, is solved once through x11vnc on display `:95`; afterwards the browser runs
-unattended. Every 25 minutes `mr-collect.timer` runs `deploy/mr-collect.mjs`, which pages through
-the API in six `limit=1000` requests, atomically replaces `/opt/mr/mrgroup.json`, and copies it to
-the bot host. A snapshot older than three hours, incomplete, or containing duplicate IDs is
+remembers the device. A headed Yandex Browser runs under Xvfb on the bot host with CDP on
+`127.0.0.1:9344` (`mr-ams3-browser.service`, `deploy/start-mr.sh`). A headless browser is rejected
+even after the device is trusted, so the headed browser must stay running. The first visit, and any
+new Servicepipe captcha, is solved once through x11vnc on display `:94`. Every 25 minutes
+`mr-collect.timer` runs `deploy/mr-collect.mjs`, which pages through the API in six `limit=1000`
+requests and atomically replaces `/var/lib/pik-samolet/mrgroup.json` on the bot host. A snapshot older than three hours, incomplete, or containing duplicate IDs is
 rejected, and the bot keeps the last good inventory.
 
 ### Project selection

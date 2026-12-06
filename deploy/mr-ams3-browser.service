@@ -1,11 +1,11 @@
 [Unit]
-Description=Yandex Browser for the official MR Group catalog
+Description=Headed Yandex Browser for the official MR Group catalog
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-Environment=DISPLAY=:95
+Environment=DISPLAY=:94
 ExecStart=/opt/mr/start-mr.sh
 Restart=always
 RestartSec=3

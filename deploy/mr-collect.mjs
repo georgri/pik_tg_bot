@@ -1,13 +1,9 @@
 // Collect the official MR Group apartment catalog through the trusted local browser.
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
 
-const CDP = 'http://127.0.0.1:9342';
+const CDP = 'http://127.0.0.1:9344';
 const URL = 'https://www.mr-group.ru/';
-const OUT = '/opt/mr/mrgroup.json';
-const HOST = 'root@185.157.214.216';
-const REMOTE_PATH = '/var/lib/pik-samolet/mrgroup.json';
-const REMOTE = `${HOST}:${REMOTE_PATH}`;
+const OUT = '/var/lib/pik-samolet/mrgroup.json';
 const PAGE = 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -54,7 +50,8 @@ async function openPage(cdp) {
     await cdp.send('Page.navigate', { url: URL }, sessionId);
     await sleep(9000);
     const title = (await cdp.send('Runtime.evaluate', { expression: 'document.title', returnByValue: true }, sessionId)).result.value || '';
-    if (title && !/HTTP 401|HTTP 403|проверку|капч/i.test(title) && !title.includes('bot')) return { targetId, sessionId, title };
+    const href = (await cdp.send('Runtime.evaluate', { expression: 'location.href', returnByValue: true }, sessionId)).result.value || '';
+    if (!href.includes('/xpvnsulc/') && !/HTTP 401|HTTP 403/.test(title)) return { targetId, sessionId, title };
     await sleep(3000);
   }
   throw new Error('MR Group session requires a captcha');
@@ -123,7 +120,8 @@ const get = async (path) => {
 
 let first = await get(`/api/realty/objects?category=flats&page=1&limit=${PAGE}`);
 if (first.status !== 200) throw new Error(`first page HTTP ${first.status}`);
-let meta = JSON.parse(first.body);
+let meta;
+  try { meta = JSON.parse(first.body); } catch { throw new Error('MR Group API returned a challenge page'); }
 const pageCount = Number(meta.page_count);
 if (!(pageCount > 0)) throw new Error('missing page_count');
 let items = meta.items;
@@ -136,7 +134,9 @@ for (let page = 2; page <= pageCount; page++) {
     r = await get(`/api/realty/objects?category=flats&page=${page}&limit=${PAGE}`);
   }
   if (r.status !== 200) throw new Error(`page ${page} HTTP ${r.status}`);
-  items = items.concat(JSON.parse(r.body).items);
+  let pj;
+  try { pj = JSON.parse(r.body); } catch { throw new Error(`MR Group API returned a challenge page on ${page}`); }
+  items = items.concat(pj.items);
   console.log(`  ${page}/${pageCount} total ${items.length}`);
   await sleep(1500);
 }
@@ -159,9 +159,7 @@ fs.chmodSync(tmp, 0o644);
 fs.renameSync(tmp, OUT);
 console.log(`published ${flats.length} MR Group apartments`);
 
-execFileSync('scp', ['-q', '-O', OUT, REMOTE + '.tmp'], { stdio: 'inherit' });
-execFileSync('ssh', ['-o', 'BatchMode=yes', HOST, `mv ${REMOTE_PATH}.tmp ${REMOTE_PATH} && chmod 644 ${REMOTE_PATH}`], { stdio: 'inherit' });
-console.log('pushed to the bot');
+
 await cdp.send('Target.closeTarget', { targetId }).catch(() => {});
 cdp.ws.close();
 process.exit(0);
