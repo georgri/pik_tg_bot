@@ -1,8 +1,8 @@
-//! The Samolet catalog published by the Russian browser-session collector.
+//! The Samolet catalog published by the local browser-session collector.
 use super::*;
 use serde::Deserialize;
 
-const URL: &str = "https://185.231.154.188/pik-samolet/catalog.json";
+const PATH: &str = "/var/lib/pik-samolet/catalog.json";
 
 #[derive(Deserialize)]
 struct Snapshot {
@@ -11,8 +11,9 @@ struct Snapshot {
     flats: Vec<Flat>,
 }
 
-pub(super) fn fetch(http: &Client) -> Result<Rows> {
-    let snap: Snapshot = get(|| http.get(URL))?;
+pub(super) fn fetch(_http: &Client) -> Result<Rows> {
+    let data = std::fs::read(PATH).with_context(|| format!("read {PATH}"))?;
+    let snap: Snapshot = serde_json::from_slice(&data)?;
     parse(snap, chrono::Utc::now())
 }
 
