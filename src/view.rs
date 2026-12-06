@@ -357,7 +357,7 @@ pub struct Reply {
 }
 pub fn source_note(project: &str) -> &'static str {
     if project.starts_with("samolet_") {
-        "\nЦены САП · только квартиры с подтверждённой ссылкой Самолёта"
+        "\nЦены с официального сайта Самолёта"
     } else if project.starts_with("mrgroup_") {
         "\nИсточник цен — агентство САП"
     } else {

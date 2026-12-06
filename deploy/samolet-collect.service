@@ -1,0 +1,8 @@
+[Unit]
+Description=Collect the Samolet apartment catalog
+After=network-online.target yb-samolet.service
+Wants=network-online.target yb-samolet.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/node/bin/node /opt/samolet/collect.mjs

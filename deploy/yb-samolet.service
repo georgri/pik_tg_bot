@@ -1,0 +1,14 @@
+[Unit]
+Description=Yandex Browser for the Samolet session
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=DISPLAY=:99
+ExecStart=/opt/samolet/start-yb.sh
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

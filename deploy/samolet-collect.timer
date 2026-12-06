@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect the Samolet apartment catalog every 25 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=25min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -4,6 +4,7 @@ mod granel;
 mod level;
 mod ansap;
 mod sreda;
+mod samolet;
 
 use crate::model::{clean, Flat};
 use anyhow::{bail, ensure, Context, Result};
@@ -75,7 +76,8 @@ impl Developer {
             Self::Etalon => etalon::fetch(http),
             Self::Donstroy => donstroy::fetch(http),
             Self::Sreda => sreda::fetch(http),
-            Self::MrGroup | Self::Samolet => ansap::fetch(http, self),
+            Self::MrGroup => ansap::fetch(http, self),
+            Self::Samolet => samolet::fetch(http),
         }?;
         ensure!(self == Self::Samolet || !rows.is_empty(), "empty {} catalog", self.name());
         Ok(rows.into_values().collect())

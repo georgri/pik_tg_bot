@@ -41,20 +41,21 @@ Telegram API and a private copy of the inventory.
 
 ### Samolet
 
-The bot polls the public САП Moscow inventory hourly. It publishes only apartments
-identified in an official Samolet response whose exact official URL is still in the
-Moscow sitemap. The checked-in reference list contains identity fields from the
-official apartment catalog. Prices always come from САП. Matching requires the project,
-building, section, unit number, floor and area. Ambiguous offers are omitted. An
-unchanged price keeps its previous history point, and a sold matching unit leaves
-the current selection when it disappears from a complete source snapshot.
+The bot reads the official Samolet Moscow apartment catalog from the Russian collector
+at `https://185.231.154.188/pik-samolet/catalog.json`. All free Moscow apartments come
+from `https://samolet.ru/backend/api/v3/flats/`, with their official card links, prices,
+areas, floors and project IDs. The old `ansap` Samolet feed is no longer used.
 
-On the Russian server the `pik-samolet-links` timer runs the `samolet-links`
-binary hourly to read `https://samolet.ru/sitemap-base.xml` and atomically publish
-`/var/lib/pik-samolet/links.json`. Serve that file at `/pik-samolet/links.json`
-over HTTPS with the same ams3-only access rules as the existing catalog location.
-A failed or stale mirror keeps the last successful bot snapshot.
-The full official price source is tracked in [issue #67](https://github.com/georgri/pik_tg_bot/issues/67).
+The site is protected by QRATOR and binds the session to the client IP, so the browser
+must run on the Russian server. A real Yandex Browser 26.11 runs headless under Xvfb with
+CDP on `127.0.0.1:9334` (`yb-samolet.service`, `deploy/start-yb.sh`). It passes the JS
+challenge; the browser must be launched without automation flags, so `navigator.webdriver`
+stays false. Every 25 minutes `samolet-collect.timer` runs `deploy/samolet-collect.mjs`,
+refreshes the session through CDP, pages through the API and atomically replaces
+`/var/lib/pik-samolet/catalog.json`. Nginx serves it at `/pik-samolet/catalog.json`.
+A snapshot older than three hours, incomplete or containing duplicate IDs is rejected,
+and the bot keeps the last good inventory. The legacy `pik-samolet-links` sitemap mirror
+may stay deployed but is no longer used for prices.
 
 ### Project selection
 
