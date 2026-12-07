@@ -44,17 +44,22 @@ async function connect() {
 
 async function openPage(cdp) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
-  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-  await cdp.send('Page.enable', {}, sessionId);
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await cdp.send('Page.navigate', { url: URL }, sessionId);
-    await sleep(9000);
-    const title = (await cdp.send('Runtime.evaluate', { expression: 'document.title', returnByValue: true }, sessionId)).result.value || '';
-    const href = (await cdp.send('Runtime.evaluate', { expression: 'location.href', returnByValue: true }, sessionId)).result.value || '';
-    if (!href.includes('/xpvnsulc/') && !/HTTP 401|HTTP 403/.test(title)) return { targetId, sessionId, title };
-    await sleep(3000);
+  try {
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    await cdp.send('Page.enable', {}, sessionId);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await cdp.send('Page.navigate', { url: URL }, sessionId);
+      await sleep(9000);
+      const title = (await cdp.send('Runtime.evaluate', { expression: 'document.title', returnByValue: true }, sessionId)).result.value || '';
+      const href = (await cdp.send('Runtime.evaluate', { expression: 'location.href', returnByValue: true }, sessionId)).result.value || '';
+      if (!href.includes('/xpvnsulc/') && !/HTTP 401|HTTP 403/.test(title)) return { targetId, sessionId, title };
+      await sleep(3000);
+    }
+    throw new Error('MR Group session requires a captcha');
+  } catch (e) {
+    await cdp.send('Target.closeTarget', { targetId }).catch(() => {});
+    throw e;
   }
-  throw new Error('MR Group session requires a captcha');
 }
 
 function quarter(deadline) {
@@ -105,6 +110,14 @@ function flat(o) {
 }
 
 const cdp = await connect();
+try {
+  const { targetInfos } = await cdp.send('Target.getTargets');
+  const pages = targetInfos.filter((t) => t.type === 'page');
+  if (!pages.some((t) => t.url.includes('/xpvnsulc/'))) {
+    const keep = pages.find((t) => t.url === 'about:blank') || pages[0];
+    for (const t of pages) if (t.targetId !== (keep && keep.targetId)) await cdp.send('Target.closeTarget', { targetId: t.targetId }).catch(() => {});
+  }
+} catch {}
 const { targetId, sessionId, title } = await openPage(cdp);
 console.log('session:', title.slice(0, 80));
 
