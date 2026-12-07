@@ -151,7 +151,7 @@ for (let page = 2; page <= pageCount; page++) {
   try { pj = JSON.parse(r.body); } catch { throw new Error(`MR Group API returned a challenge page on ${page}`); }
   items = items.concat(pj.items);
   console.log(`  ${page}/${pageCount} total ${items.length}`);
-  await sleep(1500);
+  await sleep(8000);
 }
 
 const seen = new Set();

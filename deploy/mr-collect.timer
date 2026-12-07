@@ -3,7 +3,7 @@ Description=Collect the official MR Group catalog every 25 minutes
 
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=25min
+OnUnitActiveSec=60min
 Persistent=true
 
 [Install]

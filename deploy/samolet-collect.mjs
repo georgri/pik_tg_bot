@@ -159,6 +159,7 @@ while (count === null || offset < count) {
   }
   offset += page.results.length;
   if (offset % 360 === 0 || offset >= count) console.log(`  ${offset}/${count}`);
+  await sleep(2000);
   if (offset > 200000) throw new Error('runaway pagination');
 }
 if (count === null || flats.length !== count) throw new Error(`incomplete catalog ${flats.length}/${count}`);
