@@ -41,11 +41,21 @@ pub fn export(slug: &str, project: &str, flats: &[&Flat]) -> Result<Document> {
     ];
     let samolet = slug.starts_with("samolet_");
     let mrgroup = slug.starts_with("mrgroup_");
+    let fsk = slug.starts_with("fsk_");
     let vesper = slug.starts_with("vesper_");
-    let has_flat_numbers = samolet || mrgroup || vesper
+    let has_flat_numbers = samolet || mrgroup || fsk || vesper
         || slug.starts_with("stone_") || slug.starts_with("sezar_");
-    if samolet || mrgroup {
-        columns[12] = (if samolet { "Карточка Самолёта" } else { "Карточка MR Group" }, 22);
+    if samolet || mrgroup || fsk {
+        columns[12] = (
+            if samolet {
+                "Карточка Самолёта"
+            } else if mrgroup {
+                "Карточка MR Group"
+            } else {
+                "Карточка ФСК"
+            },
+            22,
+        );
     } else if vesper {
         columns[12] = ("Планировка квартиры", 24);
     }

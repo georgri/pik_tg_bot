@@ -9,6 +9,7 @@ mod mrgroup;
 mod sezar;
 mod stone;
 mod vesper;
+mod fsk;
 
 use crate::model::{clean, Flat};
 use anyhow::{bail, ensure, Context, Result};
@@ -29,8 +30,9 @@ pub enum Developer {
     Sezar,
     Stone,
     Vesper,
+    Fsk,
 }
-pub const DEVELOPERS: [Developer; 10] = [
+pub const DEVELOPERS: [Developer; 11] = [
     Developer::Granel,
     Developer::Level,
     Developer::Etalon,
@@ -41,6 +43,7 @@ pub const DEVELOPERS: [Developer; 10] = [
     Developer::Sezar,
     Developer::Stone,
     Developer::Vesper,
+    Developer::Fsk,
 ];
 impl Developer {
     pub fn code(self) -> &'static str {
@@ -55,6 +58,7 @@ impl Developer {
             Self::Sezar => "sezar",
             Self::Stone => "stone",
             Self::Vesper => "vesper",
+            Self::Fsk => "fsk",
         }
     }
     pub fn name(self) -> &'static str {
@@ -69,6 +73,7 @@ impl Developer {
             Self::Sezar => "Сезар Групп",
             Self::Stone => "STONE",
             Self::Vesper => "Vesper",
+            Self::Fsk => "ФСК",
         }
     }
     pub fn project(self, path: &str) -> String {
@@ -97,6 +102,7 @@ impl Developer {
             Self::Sezar => sezar::fetch(http),
             Self::Stone => stone::fetch(http),
             Self::Vesper => vesper::fetch(http),
+            Self::Fsk => fsk::fetch(http),
         }?;
         ensure!(self == Self::Samolet || !rows.is_empty(), "empty {} catalog", self.name());
         Ok(rows.into_values().collect())
