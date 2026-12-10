@@ -218,11 +218,13 @@ pub struct Changes {
 }
 
 pub const DROP_THRESHOLDS: [u8; 7] = [5, 10, 15, 20, 25, 30, 45];
-pub const PRICE_LIMITS: [u16; 3] = [30, 100, 500];
+pub const PRICE_LIMITS: [u16; 4] = [30, 50, 100, 500];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AlertSettings {
+    pub drop_enabled: bool,
+    pub extreme_enabled: bool,
     pub drop_percent: u8,
     pub extreme_percent: u8,
     pub min_millions: u16,
@@ -232,6 +234,8 @@ pub struct AlertSettings {
 impl Default for AlertSettings {
     fn default() -> Self {
         Self {
+            drop_enabled: true,
+            extreme_enabled: true,
             drop_percent: 10,
             extreme_percent: 30,
             min_millions: 0,

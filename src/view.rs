@@ -374,15 +374,34 @@ pub fn alert_markup(kind: &str) -> Value {
 }
 
 pub fn alert_menu(settings: AlertSettings, section: &str) -> (String, Value) {
+    const DROP_TITLE: &str = "Снижение по подпискам";
+    const EXTREME_TITLE: &str = "Сильное снижение по всем ЖК";
+    const DROP_SCOPE: &str = "Только ЖК, на которые вы подписаны.";
+    const EXTREME_SCOPE: &str = "Все ЖК, которые отслеживает бот.";
     let rows;
     let text = match section {
         "drop" | "extreme" => {
-            let (title, percent) = if section == "drop" {
-                ("Price drop", settings.drop_percent)
+            let (title, scope, percent, enabled) = if section == "drop" {
+                (
+                    DROP_TITLE,
+                    DROP_SCOPE,
+                    settings.drop_percent,
+                    settings.drop_enabled,
+                )
             } else {
-                ("Extreme price drop", settings.extreme_percent)
+                (
+                    EXTREME_TITLE,
+                    EXTREME_SCOPE,
+                    settings.extreme_percent,
+                    settings.extreme_enabled,
+                )
             };
-            rows = DROP_THRESHOLDS
+            let (toggle, action, status) = if enabled {
+                ("Выключить уведомления", "off", "включены")
+            } else {
+                ("Включить уведомления", "on", "выключены")
+            };
+            let mut buttons = DROP_THRESHOLDS
                 .chunks(4)
                 .map(|values| {
                     values
@@ -396,28 +415,28 @@ pub fn alert_menu(settings: AlertSettings, section: &str) -> (String, Value) {
                         })
                         .collect::<Vec<_>>()
                 })
-                .chain([vec![alert_button("К настройкам", "alerts|home")]])
                 .collect::<Vec<_>>();
+            buttons.push(vec![alert_button(
+                toggle,
+                &format!("alerts|{section}|{action}"),
+            )]);
+            buttons.push(vec![alert_button("К настройкам", "alerts|home")]);
+            rows = buttons;
             let note = if section == "extreme" {
                 "\nДля новых квартир порог считается от средней цены за м²."
             } else {
                 ""
             };
-            format!("<b>{title}</b>\nМинимальное снижение — {percent}%{note}")
+            format!("<b>{title}</b>\n{scope}\nУведомления {status}\nМинимальное снижение — {percent}%{note}")
         }
         "min" | "max" | "price" => {
             let prices = |field, prefix, selected| {
-                [0].into_iter()
-                    .chain(PRICE_LIMITS)
+                PRICE_LIMITS
+                    .into_iter()
                     .map(|value| {
-                        let label = if value == 0 {
-                            "Без лимита".into()
-                        } else {
-                            format!("{prefix} {value} млн")
-                        };
                         let mark = if value == selected { "✓ " } else { "" };
                         alert_button(
-                            &format!("{mark}{label}"),
+                            &format!("{mark}{prefix} {value} млн"),
                             &format!("alerts|{field}|{value}"),
                         )
                     })
@@ -426,6 +445,24 @@ pub fn alert_menu(settings: AlertSettings, section: &str) -> (String, Value) {
             rows = vec![
                 prices("min", "От", settings.min_millions),
                 prices("max", "До", settings.max_millions),
+                vec![
+                    alert_button(
+                        if settings.min_millions == 0 {
+                            "✓ Без минимума"
+                        } else {
+                            "Без минимума"
+                        },
+                        "alerts|min|0",
+                    ),
+                    alert_button(
+                        if settings.max_millions == 0 {
+                            "✓ Без максимума"
+                        } else {
+                            "Без максимума"
+                        },
+                        "alerts|max|0",
+                    ),
+                ],
                 vec![alert_button("К настройкам", "alerts|home")],
             ];
             let limit = |value| {
@@ -442,18 +479,29 @@ pub fn alert_menu(settings: AlertSettings, section: &str) -> (String, Value) {
             )
         }
         _ => {
+            let label = |title, percent, enabled| {
+                if enabled {
+                    format!("{title} · от {percent}%")
+                } else {
+                    format!("{title} · выкл.")
+                }
+            };
             rows = vec![
                 vec![alert_button(
-                    &format!("Price drop · от {}%", settings.drop_percent),
+                    &label(DROP_TITLE, settings.drop_percent, settings.drop_enabled),
                     "alerts|drop",
                 )],
                 vec![alert_button(
-                    &format!("Extreme price drop · от {}%", settings.extreme_percent),
+                    &label(
+                        EXTREME_TITLE,
+                        settings.extreme_percent,
+                        settings.extreme_enabled,
+                    ),
                     "alerts|extreme",
                 )],
                 vec![alert_button("Диапазон цены", "alerts|price")],
             ];
-            "<b>Настройки уведомлений</b>".into()
+            format!("<b>Настройки уведомлений</b>\n\n<b>{DROP_TITLE}</b>\n{DROP_SCOPE}\n\n<b>{EXTREME_TITLE}</b>\n{EXTREME_SCOPE}")
         }
     };
     (text, json!({"inline_keyboard": rows}))

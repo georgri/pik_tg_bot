@@ -107,6 +107,10 @@ impl Updates {
             chats_by_settings.entry(key).or_default().push(chat);
         }
         for ((settings, subscribed), chats) in chats_by_settings {
+            let send_regular = settings.drop_enabled && subscribed;
+            if !send_regular && !settings.extreme_enabled {
+                continue;
+            }
             let mut dropped = vec![];
             let mut extreme = vec![];
             for &i in &c.dropped {
@@ -114,16 +118,22 @@ impl Updates {
                 if !settings.includes_price(f) {
                     continue;
                 }
-                if dropped_by(f, settings.extreme_percent) && f.deviation() <= -10.0 {
+                if settings.extreme_enabled
+                    && dropped_by(f, settings.extreme_percent)
+                    && f.deviation() <= -10.0
+                {
                     extreme.push(i);
-                } else if subscribed && dropped_by(f, settings.drop_percent) {
+                } else if send_regular && dropped_by(f, settings.drop_percent) {
                     dropped.push(i);
                 }
             }
-            extreme.extend(c.added.iter().copied().filter(|&i| {
-                let f = &p.flats[i];
-                settings.includes_price(f) && f.deviation() <= -f64::from(settings.extreme_percent)
-            }));
+            if settings.extreme_enabled {
+                extreme.extend(c.added.iter().copied().filter(|&i| {
+                    let f = &p.flats[i];
+                    settings.includes_price(f)
+                        && f.deviation() <= -f64::from(settings.extreme_percent)
+                }));
+            }
             for (indices, kind) in [(dropped, "drop"), (extreme, "extreme")] {
                 if indices.is_empty() {
                     continue;
@@ -501,11 +511,18 @@ fn drop_alerts_apply_each_chats_saved_thresholds_and_price_range() -> Result<()>
     let dir = tempfile::tempdir()?;
     let path = dir.path().to_path_buf();
     let k = "mrgroup_nicole";
+    store::write(
+        &path.join("price-alerts.json"),
+        &serde_json::json!({"dev": {"42": {"drop_percent": 10, "extreme_percent": 30}}}),
+    )?;
     let data = Store::open(path.clone(), "dev".into())?;
     data.subscribe(41, k, true)?;
     data.subscribe(42, k, true)?;
     data.subscribe(43, "other_project", true)?;
     data.subscribe(44, "other_project", true)?;
+    for chat in [45, 46, 47] {
+        data.subscribe(chat, k, true)?;
+    }
     assert!(data.set_alert_settings(41, |s| {
         s.drop_percent = 5;
         s.extreme_percent = 25;
@@ -515,6 +532,20 @@ fn drop_alerts_apply_each_chats_saved_thresholds_and_price_range() -> Result<()>
     assert!(data.set_alert_settings(43, |s| {
         s.extreme_percent = 45;
         s.min_millions = 100;
+        true
+    })?);
+    assert!(data.set_alert_settings(45, |s| {
+        s.extreme_enabled = false;
+        s.max_millions = 50;
+        true
+    })?);
+    assert!(data.set_alert_settings(46, |s| {
+        s.drop_enabled = false;
+        true
+    })?);
+    assert!(data.set_alert_settings(47, |s| {
+        s.drop_enabled = false;
+        s.extreme_enabled = false;
         true
     })?);
     drop(data);
@@ -540,6 +571,8 @@ fn drop_alerts_apply_each_chats_saved_thresholds_and_price_range() -> Result<()>
             flat(2, 40_000_000, 0),
             flat(3, 50_000_000, 0),
             flat(4, 400_000_000, 0),
+            flat(5, 65_000_000, 0),
+            flat(6, 65_000_000, 0),
         ],
         "2026-12-01T10:00:00Z",
     );
@@ -550,6 +583,8 @@ fn drop_alerts_apply_each_chats_saved_thresholds_and_price_range() -> Result<()>
             flat(2, 30_000_000, 0),
             flat(3, 30_000_000, 1),
             flat(4, 300_000_000, 0),
+            flat(5, 50_000_000, 0),
+            flat(6, 50_000_000, 1),
         ],
         "2026-12-01T10:01:00Z",
     );
@@ -567,10 +602,23 @@ fn drop_alerts_apply_each_chats_saved_thresholds_and_price_range() -> Result<()>
     let extreme = &find(41, "extreme").text;
     assert!(extreme.starts_with("!!! 1 extreme price drops"));
     assert!(extreme.contains("info_mrgroup_nicole_2"));
-    assert!(find(42, "drop").text.starts_with("2 flats dropped prices"));
+    assert!(find(42, "drop").text.starts_with("4 flats dropped prices"));
     assert!(find(42, "extreme").text.contains("info_mrgroup_nicole_3"));
     assert!(!messages.iter().any(|m| m.chat == 43));
     assert!(find(44, "extreme").text.contains("info_mrgroup_nicole_3"));
-    assert!(!messages.iter().any(|m| m.chat == 44 && m.kind == Some("drop")));
+    assert!(!messages
+        .iter()
+        .any(|m| m.chat == 44 && m.kind == Some("drop")));
+    assert!(find(45, "drop").text.starts_with("3 flats dropped prices"));
+    assert!(find(45, "drop").text.contains("info_mrgroup_nicole_5"));
+    assert!(!find(45, "drop").text.contains("info_mrgroup_nicole_6"));
+    assert!(!messages
+        .iter()
+        .any(|m| m.chat == 45 && m.kind == Some("extreme")));
+    assert!(find(46, "extreme").text.contains("info_mrgroup_nicole_3"));
+    assert!(!messages
+        .iter()
+        .any(|m| m.chat == 46 && m.kind == Some("drop")));
+    assert!(!messages.iter().any(|m| m.chat == 47));
     Ok(())
 }

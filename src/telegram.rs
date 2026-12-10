@@ -196,7 +196,9 @@ fn sync_alert_command(mut call: impl FnMut(&str, &Value) -> Result<Value>) -> Re
     for language in ["", "ru"] {
         let mut body = json!({"language_code": language});
         let mut existing = call("getMyCommands", &body)?;
-        let commands = existing.as_array_mut().context("missing Telegram commands")?;
+        let commands = existing
+            .as_array_mut()
+            .context("missing Telegram commands")?;
         // An empty localized menu inherits the default commands.
         if (!language.is_empty() && commands.is_empty())
             || commands.iter().any(|entry| entry["command"] == "alerts")
@@ -371,6 +373,15 @@ impl Telegram {
             let saved = s.set_alert_settings(chat, |settings| {
                 match section {
                     "drop" | "extreme" => {
+                        if let "on" | "off" = value {
+                            let enabled = value == "on";
+                            if section == "drop" {
+                                settings.drop_enabled = enabled;
+                            } else {
+                                settings.extreme_enabled = enabled;
+                            }
+                            return true;
+                        }
                         let Ok(percent) = value.parse::<u8>() else {
                             return false;
                         };
