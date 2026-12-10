@@ -94,8 +94,9 @@ and atomically replaces `projects.json`. Projects without a verified location
 can be selected by name. Leaflet and its clustering plugin are served locally.
 
 Private-chat map buttons launch a Telegram Mini App. Group buttons use the same
-HTTPS map in a browser. To add /list to the Telegram command menu during deployment,
-run `python3 deploy/sync-telegram-menu.py --token-file bot.token`.
+HTTPS map in a browser. The daemon registers `/alerts` in the Telegram command menu
+at startup. To synchronize `/list` and `/alerts` manually, run
+`python3 deploy/sync-telegram-menu.py --token-file bot.token`.
 
 For projects missing from developer feeds, the map builder reads
 `assets/project-locations.csv`. Each row includes a source for the coordinates.

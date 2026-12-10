@@ -307,6 +307,7 @@ pub fn picker(store: &Store, chat: i64, page: usize) -> Result<Reply> {
     let (developer, entries) = pages[page];
     let subs = subscribed_projects(store, chat);
     let mut rows = vec![discovery_buttons(&store.env, chat)];
+    rows.push(vec![alert_button("Настройки уведомлений", "alerts")]);
     for (slug, block) in entries {
         rows.push(vec![project_button(slug, block, None, &subs)]);
     }
@@ -354,10 +355,108 @@ impl Filter {
 #[derive(Default)]
 pub struct Reply {
     pub text: String,
+    pub markup: Option<Value>,
     pub menu: Option<(String, Value)>,
     pub photo: Vec<u8>,
     pub document: Option<crate::excel::Document>,
     pub pin: bool,
+}
+
+fn alert_button(text: &str, action: &str) -> Value {
+    json!({"text": text, "callback_data": action})
+}
+
+pub fn alert_markup(kind: &str) -> Value {
+    json!({"inline_keyboard": [[
+        alert_button("Порог снижения", &format!("alerts|open|{kind}")),
+        alert_button("Диапазон цены", "alerts|open|price"),
+    ]]})
+}
+
+pub fn alert_menu(settings: AlertSettings, section: &str) -> (String, Value) {
+    let rows;
+    let text = match section {
+        "drop" | "extreme" => {
+            let (title, percent) = if section == "drop" {
+                ("Price drop", settings.drop_percent)
+            } else {
+                ("Extreme price drop", settings.extreme_percent)
+            };
+            rows = DROP_THRESHOLDS
+                .chunks(4)
+                .map(|values| {
+                    values
+                        .iter()
+                        .map(|&value| {
+                            let mark = if value == percent { "✓ " } else { "" };
+                            alert_button(
+                                &format!("{mark}{value}%"),
+                                &format!("alerts|{section}|{value}"),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .chain([vec![alert_button("К настройкам", "alerts|home")]])
+                .collect::<Vec<_>>();
+            let note = if section == "extreme" {
+                "\nДля новых квартир порог считается от средней цены за м²."
+            } else {
+                ""
+            };
+            format!("<b>{title}</b>\nМинимальное снижение — {percent}%{note}")
+        }
+        "min" | "max" | "price" => {
+            let prices = |field, prefix, selected| {
+                [0].into_iter()
+                    .chain(PRICE_LIMITS)
+                    .map(|value| {
+                        let label = if value == 0 {
+                            "Без лимита".into()
+                        } else {
+                            format!("{prefix} {value} млн")
+                        };
+                        let mark = if value == selected { "✓ " } else { "" };
+                        alert_button(
+                            &format!("{mark}{label}"),
+                            &format!("alerts|{field}|{value}"),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            };
+            rows = vec![
+                prices("min", "От", settings.min_millions),
+                prices("max", "До", settings.max_millions),
+                vec![alert_button("К настройкам", "alerts|home")],
+            ];
+            let limit = |value| {
+                if value == 0 {
+                    "любая".into()
+                } else {
+                    format!("{value} млн ₽")
+                }
+            };
+            format!(
+                "<b>Цена квартиры в обоих видах уведомлений</b>\nНижняя граница — {}\nВерхняя граница — {}",
+                limit(settings.min_millions),
+                limit(settings.max_millions),
+            )
+        }
+        _ => {
+            rows = vec![
+                vec![alert_button(
+                    &format!("Price drop · от {}%", settings.drop_percent),
+                    "alerts|drop",
+                )],
+                vec![alert_button(
+                    &format!("Extreme price drop · от {}%", settings.extreme_percent),
+                    "alerts|extreme",
+                )],
+                vec![alert_button("Диапазон цены", "alerts|price")],
+            ];
+            "<b>Настройки уведомлений</b>".into()
+        }
+    };
+    (text, json!({"inline_keyboard": rows}))
 }
 pub fn source_note(project: &str) -> &'static str {
     if project.starts_with("samolet_") {

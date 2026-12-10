@@ -215,7 +215,43 @@ impl Flat {
 pub struct Changes {
     pub added: Vec<usize>,
     pub dropped: Vec<usize>,
-    pub extreme: Vec<usize>,
+}
+
+pub const DROP_THRESHOLDS: [u8; 7] = [5, 10, 15, 20, 25, 30, 45];
+pub const PRICE_LIMITS: [u16; 3] = [30, 100, 500];
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AlertSettings {
+    pub drop_percent: u8,
+    pub extreme_percent: u8,
+    pub min_millions: u16,
+    pub max_millions: u16,
+}
+
+impl Default for AlertSettings {
+    fn default() -> Self {
+        Self {
+            drop_percent: 10,
+            extreme_percent: 30,
+            min_millions: 0,
+            max_millions: 0,
+        }
+    }
+}
+
+impl AlertSettings {
+    pub fn includes_price(self, f: &Flat) -> bool {
+        let price = (f.price, f.kopecks);
+        price >= (i64::from(self.min_millions) * 1_000_000, 0)
+            && (self.max_millions == 0 || price <= (i64::from(self.max_millions) * 1_000_000, 0))
+    }
+}
+
+pub fn dropped_by(f: &Flat, percent: u8) -> bool {
+    f.price > 0
+        && f.old_price > 0
+        && i128::from(f.price) * 100 <= i128::from(f.old_price) * (100 - i128::from(percent))
 }
 pub fn merge(old: Project, mut fresh: Vec<Flat>, date: &str) -> (Project, Changes) {
     let mut ids = HashSet::new();
@@ -241,7 +277,6 @@ pub fn merge(old: Project, mut fresh: Vec<Flat>, date: &str) -> (Project, Change
     let mut changes = Changes {
         added: vec![],
         dropped: vec![],
-        extreme: vec![],
     };
     let mut previous: HashMap<_, _> = old.flats.into_iter().map(|f| (f.id, f)).collect();
     for (i, f) in fresh.iter_mut().enumerate() {
@@ -273,20 +308,11 @@ pub fn merge(old: Project, mut fresh: Vec<Flat>, date: &str) -> (Project, Change
             {
                 f.price_history.push(point)
             }
-            if f.price > 0
-                && past.price > 0
-                && f.price * 100 <= past.price * 70
-                && f.deviation() <= -10.0
-            {
-                changes.extreme.push(i)
-            } else if f.price > 0 && past.price > 0 && f.price * 100 <= past.price * 90 {
+            if dropped_by(f, DROP_THRESHOLDS[0]) {
                 changes.dropped.push(i)
             }
         } else {
             changes.added.push(i);
-            if f.deviation() <= -30. {
-                changes.extreme.push(i)
-            }
             f.price_history = vec![point];
         }
     }

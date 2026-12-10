@@ -50,6 +50,7 @@ struct PikBlock {
 struct Message {
     chat: i64,
     text: String,
+    kind: Option<&'static str>,
 }
 impl Updates {
     fn chats(&self) -> BTreeSet<i64> {
@@ -65,6 +66,7 @@ impl Updates {
                 m.chat,
                 Reply {
                     text: m.text,
+                    markup: m.kind.map(view::alert_markup),
                     ..Default::default()
                 },
             ) {
@@ -73,70 +75,111 @@ impl Updates {
         }
     }
     fn notices(&self, k: &str, p: &Project, c: Changes) -> Vec<Message> {
-        let subscribers: BTreeSet<_> = self
-            .data
-            .subscriptions()
-            .into_iter()
+        if c.added.is_empty() && c.dropped.is_empty() {
+            return vec![];
+        }
+        let subscriptions = self.data.subscriptions();
+        let subscribers: BTreeSet<_> = subscriptions
+            .iter()
             .filter(|s| s.block_slug == k)
             .map(|s| s.chat_id)
             .collect();
         let mut out = vec![];
-        for (mut indices, head, all) in [
-            (c.added, "new flats in", false),
-            (c.dropped, "flats dropped prices in", false),
-            (c.extreme, "extreme price drops in", true),
-        ] {
-            if indices.is_empty() {
-                continue;
-            }
-            let chats = if all {
-                self.chats()
-            } else {
-                subscribers.clone()
-            };
-            if chats.is_empty() {
-                continue;
-            }
-            if head == "new flats in" {
-                indices.sort_by_key(|i| p.flats[*i].price)
-            } else {
-                indices.sort_by(|a, b| {
-                    let diff = |i: usize| {
-                        let f = &p.flats[i];
-                        if f.old_price > 0 {
-                            f.price as f64 / f.old_price as f64 - 1.
-                        } else {
-                            0.
-                        }
-                    };
-                    diff(*a).total_cmp(&diff(*b))
-                })
-            }
-            let mut lines = vec![format!(
-                "{}{} {head} {}{}",
-                if all { "!!! " } else { "" },
-                indices.len(),
-                view::esc(&p.name),
-                view::source_note(k)
-            )];
-            for i in indices {
-                let f = &p.flats[i];
-                let mut row = view::row(f, &self.data.env, Utc::now().timestamp());
-                if head != "new flats in" && f.old_price > 0 {
-                    row.push_str(&format!(
-                        " price{:.1}%",
-                        (f.price as f64 / f.old_price as f64 - 1.) * 100.
-                    ))
-                }
-                lines.push(row)
-            }
-            let text = lines.join("\n");
-            out.extend(chats.into_iter().map(|chat| Message {
+        if !c.added.is_empty() && !subscribers.is_empty() {
+            let text = self.notice_text(k, p, c.added.clone(), None);
+            out.extend(subscribers.iter().map(|&chat| Message {
                 chat,
                 text: text.clone(),
+                kind: None,
             }));
         }
+        let settings = self.data.alert_settings();
+        let mut chats_by_settings = BTreeMap::<_, Vec<_>>::new();
+        for chat in subscriptions
+            .into_iter()
+            .map(|s| s.chat_id)
+            .collect::<BTreeSet<_>>()
+        {
+            let key = (
+                settings.get(&chat).copied().unwrap_or_default(),
+                subscribers.contains(&chat),
+            );
+            chats_by_settings.entry(key).or_default().push(chat);
+        }
+        for ((settings, subscribed), chats) in chats_by_settings {
+            let mut dropped = vec![];
+            let mut extreme = vec![];
+            for &i in &c.dropped {
+                let f = &p.flats[i];
+                if !settings.includes_price(f) {
+                    continue;
+                }
+                if dropped_by(f, settings.extreme_percent) && f.deviation() <= -10.0 {
+                    extreme.push(i);
+                } else if subscribed && dropped_by(f, settings.drop_percent) {
+                    dropped.push(i);
+                }
+            }
+            extreme.extend(c.added.iter().copied().filter(|&i| {
+                let f = &p.flats[i];
+                settings.includes_price(f) && f.deviation() <= -f64::from(settings.extreme_percent)
+            }));
+            for (indices, kind) in [(dropped, "drop"), (extreme, "extreme")] {
+                if indices.is_empty() {
+                    continue;
+                }
+                let text = self.notice_text(k, p, indices, Some(kind));
+                out.extend(chats.iter().map(|&chat| Message {
+                    chat,
+                    text: text.clone(),
+                    kind: Some(kind),
+                }));
+            }
+        }
         out
+    }
+    fn notice_text(
+        &self,
+        k: &str,
+        p: &Project,
+        mut indices: Vec<usize>,
+        kind: Option<&str>,
+    ) -> String {
+        let head = match kind {
+            Some("extreme") => "extreme price drops in",
+            Some(_) => "flats dropped prices in",
+            None => "new flats in",
+        };
+        let change = |i: usize| {
+            let f = &p.flats[i];
+            if f.old_price > 0 {
+                f.price as f64 / f.old_price as f64 - 1.
+            } else {
+                0.
+            }
+        };
+        if kind.is_some() {
+            indices.sort_by(|&a, &b| change(a).total_cmp(&change(b)));
+        } else {
+            indices.sort_by_key(|&i| p.flats[i].price);
+        }
+        let mut lines = vec![format!(
+            "{}{} {head} {}{}",
+            if kind == Some("extreme") { "!!! " } else { "" },
+            indices.len(),
+            view::esc(&p.name),
+            view::source_note(k)
+        )];
+        let now = Utc::now().timestamp();
+        for i in indices {
+            let f = &p.flats[i];
+            let mut row = view::row(f, &self.data.env, now);
+            if kind.is_some() && f.old_price > 0 {
+                row.push_str(&format!(" price{:.1}%", change(i) * 100.));
+            }
+            lines.push(row);
+        }
+        lines.join("\n")
     }
     fn announce(&self, blocks: &[Block], head: &str) {
         if blocks.is_empty() {
@@ -157,6 +200,7 @@ impl Updates {
                 .map(|chat| Message {
                     chat,
                     text: text.clone(),
+                    kind: None,
                 })
                 .collect(),
         )
@@ -449,5 +493,84 @@ fn catalog_price_drop_reaches_only_current_project_subscribers() -> Result<()> {
         assert!(messages[0].text.contains("price-15.0%"));
         assert!(messages[0].text.contains(&format!("info_{project}_1")));
     }
+    Ok(())
+}
+
+#[test]
+fn drop_alerts_apply_each_chats_saved_thresholds_and_price_range() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().to_path_buf();
+    let k = "mrgroup_nicole";
+    let data = Store::open(path.clone(), "dev".into())?;
+    data.subscribe(41, k, true)?;
+    data.subscribe(42, k, true)?;
+    data.subscribe(43, "other_project", true)?;
+    data.subscribe(44, "other_project", true)?;
+    assert!(data.set_alert_settings(41, |s| {
+        s.drop_percent = 5;
+        s.extreme_percent = 25;
+        s.max_millions = 30;
+        true
+    })?);
+    assert!(data.set_alert_settings(43, |s| {
+        s.extreme_percent = 45;
+        s.min_millions = 100;
+        true
+    })?);
+    drop(data);
+    let data = Arc::new(Store::open(path, "dev".into())?);
+    let http = Client::new();
+    let updates = Updates {
+        data,
+        tg: Telegram::new(http.clone(), "unused"),
+        http,
+    };
+    let flat = |id, price, kopecks| Flat {
+        id,
+        price,
+        kopecks,
+        block_slug: k.into(),
+        area: 50.,
+        ..Default::default()
+    };
+    let (previous, _) = merge(
+        Project::default(),
+        vec![
+            flat(1, 20_000_000, 0),
+            flat(2, 40_000_000, 0),
+            flat(3, 50_000_000, 0),
+            flat(4, 400_000_000, 0),
+        ],
+        "2026-12-01T10:00:00Z",
+    );
+    let (mut current, changes) = merge(
+        previous,
+        vec![
+            flat(1, 19_000_000, 0),
+            flat(2, 30_000_000, 0),
+            flat(3, 30_000_000, 1),
+            flat(4, 300_000_000, 0),
+        ],
+        "2026-12-01T10:01:00Z",
+    );
+    for flat in &mut current.flats {
+        flat.average_price = 10_000_000;
+    }
+    let messages = updates.notices(k, &current, changes);
+    let find = |chat, kind| {
+        messages
+            .iter()
+            .find(|m| m.chat == chat && m.kind == Some(kind))
+            .unwrap()
+    };
+    assert!(find(41, "drop").text.contains("price-5.0%"));
+    let extreme = &find(41, "extreme").text;
+    assert!(extreme.starts_with("!!! 1 extreme price drops"));
+    assert!(extreme.contains("info_mrgroup_nicole_2"));
+    assert!(find(42, "drop").text.starts_with("2 flats dropped prices"));
+    assert!(find(42, "extreme").text.contains("info_mrgroup_nicole_3"));
+    assert!(!messages.iter().any(|m| m.chat == 43));
+    assert!(find(44, "extreme").text.contains("info_mrgroup_nicole_3"));
+    assert!(!messages.iter().any(|m| m.chat == 44 && m.kind == Some("drop")));
     Ok(())
 }

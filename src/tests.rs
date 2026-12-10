@@ -103,7 +103,8 @@ fn stored_catalog_menu_sort_and_subscription_roundtrip() {
     let check_picker = |subscribed: bool| {
         let reply = view::picker(&s, 123, usize::MAX).unwrap();
         let (_, keyboard) = reply.menu.unwrap();
-        let button = &keyboard["inline_keyboard"][1][0];
+        assert_eq!(keyboard["inline_keyboard"][1][0]["callback_data"], "alerts");
+        let button = &keyboard["inline_keyboard"][2][0];
         assert_eq!(
             button["text"],
             if subscribed {
@@ -453,7 +454,7 @@ fn developer_snapshots_keep_exact_history_and_only_publish_complete_updates() ->
             panic!("initial alert")
         })?;
         db.publish_developer(source, first, times[1], |_, _, c| {
-            assert!(c.added.is_empty() && c.dropped.is_empty() && c.extreme.is_empty());
+            assert!(c.added.is_empty() && c.dropped.is_empty());
         })?;
         let second = vec![flat(11, 15000000, 14), flat(13, 17000000, 0)];
         db.publish_developer(source, second.clone(), times[2], |_, _, c| {
@@ -481,7 +482,7 @@ fn developer_snapshots_keep_exact_history_and_only_publish_complete_updates() ->
             vec![flat(11, 15000000, 13), flat(13, 0, 0)],
             times[3],
             |_, _, c| {
-                assert!(c.dropped.is_empty() && c.extreme.is_empty());
+                assert!(c.dropped.is_empty());
             },
         )?;
         let (f, _, _) = db.detail(&k, 11, now)?.unwrap();

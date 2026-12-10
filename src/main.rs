@@ -132,6 +132,9 @@ fn main() -> Result<()> {
     }
     fs::create_dir_all("logs")?;
     fs::create_dir_all(&store.dir)?;
+    if let Err(e) = tg.register_alert_command() {
+        maintenance::log(&format!("register /alerts in Telegram menu: {e}"));
+    }
     let app = Arc::new(Updates {
         data: store.clone(),
         http,

@@ -78,6 +78,11 @@ impl Wire {
             return Ok(r["result"].clone());
         }
     }
+
+    pub fn register_alert_command(&self) -> Result<()> {
+        sync_alert_command(|method, body| self.api(method, body))
+    }
+
     pub fn upload(
         &self,
         chat: i64,
@@ -117,11 +122,14 @@ impl Wire {
         pending.reverse();
         let mut first = true;
         while let Some(chunk) = pending.pop() {
-            let response = self.api(
-                "sendMessage",
-                &json!({"chat_id":chat, "text":chunk,
-                "parse_mode":"HTML", "disable_web_page_preview":true}),
-            );
+            let mut body = json!({"chat_id":chat, "text":chunk,
+                "parse_mode":"HTML", "disable_web_page_preview":true});
+            if pending.is_empty() {
+                if let Some(markup) = &r.markup {
+                    body["reply_markup"] = markup.clone();
+                }
+            }
+            let response = self.api("sendMessage", &body);
             let m = match response {
                 Err(e) if e.to_string().contains("ENTITIES_TOO_LONG") => {
                     let links = chunk.matches("<a ").count();
@@ -179,6 +187,28 @@ impl Wire {
         Ok(())
     }
 }
+
+fn sync_alert_command(mut call: impl FnMut(&str, &Value) -> Result<Value>) -> Result<()> {
+    let command = json!({
+        "command": "alerts",
+        "description": "Настроить уведомления о снижении цены",
+    });
+    for language in ["", "ru"] {
+        let mut body = json!({"language_code": language});
+        let mut existing = call("getMyCommands", &body)?;
+        let commands = existing.as_array_mut().context("missing Telegram commands")?;
+        // An empty localized menu inherits the default commands.
+        if (!language.is_empty() && commands.is_empty())
+            || commands.iter().any(|entry| entry["command"] == "alerts")
+        {
+            continue;
+        }
+        commands.push(command.clone());
+        body["commands"] = existing;
+        call("setMyCommands", &body)?;
+    }
+    Ok(())
+}
 impl Telegram {
     pub fn poll(&self, store: &Store) -> Result<()> {
         let path = store
@@ -198,6 +228,10 @@ impl Telegram {
     }
     fn update(&self, s: &Store, u: &Value) -> Result<()> {
         if let Some(cb) = u.get("callback_query") {
+            let data = cb["data"].as_str().unwrap_or("");
+            if data == "alerts" || data.starts_with("alerts|") {
+                return self.alert_callback(s, cb, data);
+            }
             self.api(
                 "answerCallbackQuery",
                 &json!({"callback_query_id":cb["id"]}),
@@ -205,7 +239,6 @@ impl Telegram {
             .ok();
             let m = &cb["message"];
             let chat = m["chat"]["id"].as_i64().context("callback chat")?;
-            let data = cb["data"].as_str().unwrap_or("");
             if matches!(data, "list" | "search") {
                 return self.reply(chat, command(s, chat, data, "", "", Filter::default())?);
             }
@@ -299,6 +332,7 @@ impl Telegram {
                 | "list"
                 | "search"
                 | "map"
+                | "alerts"
                 | "project"
                 | "dump"
                 | "dumpavg"
@@ -321,6 +355,86 @@ impl Telegram {
                 Filter::default(),
             )?,
         )
+    }
+
+    fn alert_callback(&self, s: &Store, cb: &Value, data: &str) -> Result<()> {
+        let m = &cb["message"];
+        let chat = m["chat"]["id"].as_i64().context("callback chat")?;
+        let action = data.strip_prefix("alerts|").unwrap_or("");
+        let open = action.strip_prefix("open|");
+        let action = open.unwrap_or(action);
+        let (section, value) = action
+            .split_once('|')
+            .map_or((action, None), |(section, value)| (section, Some(value)));
+        let mut answer = json!({"callback_query_id":cb["id"]});
+        if let Some(value) = value {
+            let saved = s.set_alert_settings(chat, |settings| {
+                match section {
+                    "drop" | "extreme" => {
+                        let Ok(percent) = value.parse::<u8>() else {
+                            return false;
+                        };
+                        if !DROP_THRESHOLDS.contains(&percent) {
+                            return false;
+                        }
+                        if section == "drop" {
+                            settings.drop_percent = percent;
+                        } else {
+                            settings.extreme_percent = percent;
+                        }
+                    }
+                    "min" | "max" => {
+                        let Ok(limit) = value.parse::<u16>() else {
+                            return false;
+                        };
+                        if limit != 0 && !PRICE_LIMITS.contains(&limit) {
+                            return false;
+                        }
+                        if section == "min" {
+                            settings.min_millions = limit;
+                        } else {
+                            settings.max_millions = limit;
+                        }
+                    }
+                    _ => return false,
+                }
+                settings.max_millions == 0 || settings.min_millions <= settings.max_millions
+            });
+            let message = match &saved {
+                Ok(true) => "Настройка сохранена",
+                Ok(false) if matches!(section, "min" | "max") => {
+                    "Нижняя граница должна быть меньше или равна верхней"
+                }
+                Ok(false) => "Допустимые пороги указаны на кнопках",
+                Err(_) => "Не удалось сохранить настройку",
+            };
+            answer["text"] = message.into();
+            self.api("answerCallbackQuery", &answer).ok();
+            if !saved? {
+                return Ok(());
+            }
+        } else {
+            self.api("answerCallbackQuery", &answer).ok();
+        }
+        let (text, markup) = view::alert_menu(s.chat_alert_settings(chat), section);
+        if data != "alerts" && open.is_none() {
+            if m["reply_markup"] != markup {
+                self.api(
+                    "editMessageText",
+                    &json!({"chat_id":chat,"message_id":m["message_id"],
+                    "text":text,"parse_mode":"HTML","reply_markup":markup}),
+                )?;
+            }
+            Ok(())
+        } else {
+            self.reply(
+                chat,
+                Reply {
+                    menu: Some((text, markup)),
+                    ..Default::default()
+                },
+            )
+        }
     }
 }
 fn legacy(markup: &Value, key: &str) -> Filter {
@@ -362,6 +476,12 @@ pub fn command(
     };
     if cmd == "hello" {
         return text(format!("Hello, {}!", view::esc(name)));
+    }
+    if cmd == "alerts" {
+        return Ok(Reply {
+            menu: Some(view::alert_menu(s.chat_alert_settings(chat), "")),
+            ..Default::default()
+        });
     }
     if cmd == "search" || (cmd == "list" && !args.trim().is_empty()) {
         return view::search(s, chat, args, 0);

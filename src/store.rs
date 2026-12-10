@@ -44,6 +44,7 @@ pub struct Store {
     pub pik: RwLock<BTreeMap<String, Block>>,
     pub inventory: Inventory,
     pub subs: RwLock<BTreeMap<String, Vec<Sub>>>,
+    alerts: RwLock<BTreeMap<String, BTreeMap<i64, AlertSettings>>>,
 }
 impl Store {
     pub fn open(dir: PathBuf, env: String) -> Result<Self> {
@@ -63,12 +64,59 @@ impl Store {
             subs.entry(k).or_insert(v);
         }
         Ok(Self {
+            alerts: RwLock::new(optional(&dir.join("price-alerts.json"))?),
             inventory: Inventory::open(&dir, &env, &pik)?,
             dir,
             env,
             pik: RwLock::new(pik),
             subs: RwLock::new(subs),
         })
+    }
+    pub fn alert_settings(&self) -> BTreeMap<i64, AlertSettings> {
+        self.alerts
+            .read()
+            .unwrap()
+            .get(&self.env)
+            .cloned()
+            .unwrap_or_default()
+    }
+    pub fn chat_alert_settings(&self, chat: i64) -> AlertSettings {
+        self.alerts
+            .read()
+            .unwrap()
+            .get(&self.env)
+            .and_then(|chats| chats.get(&chat))
+            .copied()
+            .unwrap_or_default()
+    }
+    pub fn set_alert_settings(
+        &self,
+        chat: i64,
+        update: impl FnOnce(&mut AlertSettings) -> bool,
+    ) -> Result<bool> {
+        let mut guard = self.alerts.write().unwrap();
+        let current = guard
+            .get(&self.env)
+            .and_then(|chats| chats.get(&chat))
+            .copied()
+            .unwrap_or_default();
+        let mut settings = current;
+        if !update(&mut settings) {
+            return Ok(false);
+        }
+        if settings == current {
+            return Ok(true);
+        }
+        let mut next = guard.clone();
+        let chats = next.entry(self.env.clone()).or_default();
+        if settings == AlertSettings::default() {
+            chats.remove(&chat);
+        } else {
+            chats.insert(chat, settings);
+        }
+        write(&self.dir.join("price-alerts.json"), &next)?;
+        *guard = next;
+        Ok(true)
     }
     pub fn subscriptions(&self) -> Vec<Sub> {
         self.subs
